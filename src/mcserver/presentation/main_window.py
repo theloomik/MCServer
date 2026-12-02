@@ -37,6 +37,7 @@ from mcserver.presentation.controllers.backups import BackupsController
 from mcserver.presentation.controllers.console import ConsoleController
 from mcserver.presentation.controllers.first_run import Ending, FirstRunController
 from mcserver.presentation.controllers.jar_catalog import JarCatalogController
+from mcserver.presentation.controllers.network import NetworkController
 from mcserver.presentation.controllers.properties import PropertiesController
 from mcserver.presentation.controllers.server_creation import ServerCreationController
 from mcserver.presentation.controllers.server_dashboard import ServerDashboardController
@@ -61,6 +62,7 @@ from mcserver.presentation.notifications import NotificationCenter
 from mcserver.presentation.services import PresentationServices
 from mcserver.presentation.views.backups_view import BackupsView, format_created_at
 from mcserver.presentation.views.modal_host import ModalHost
+from mcserver.presentation.views.network_view import NetworkView
 from mcserver.presentation.views.page_host import PageHost
 from mcserver.presentation.views.server_dashboard_view import ServerDashboardView
 from mcserver.presentation.views.server_list_view import ServerListView
@@ -198,6 +200,7 @@ class MainWindow(QMainWindow):
             services.backups, self.background, self, schedules=services.scheduled_backups
         )
         self.worlds_controller = WorldsController(services.worlds, self.background, self)
+        self.network_controller = NetworkController(services.public_access, self.background, self)
         self.jar_catalog_controller = (
             JarCatalogController(services.jar_catalog, self.background, self) if services.jar_catalog else None
         )
@@ -219,6 +222,10 @@ class MainWindow(QMainWindow):
         if self.backups_controller.available:
             self.backups_view = BackupsView(messages)
             self.dashboard_view.add_tab("backups", self.backups_view)
+        self.network_view: NetworkView | None = None
+        if self.network_controller.available:
+            self.network_view = NetworkView(messages)
+            self.dashboard_view.add_tab("network", self.network_view)
         self.dashboard_view.set_metrics_available(services.metrics is not None)
         self.metrics_timer = QTimer(self)
         self.metrics_timer.setInterval(METRICS_INTERVAL_MS)
@@ -388,6 +395,16 @@ class MainWindow(QMainWindow):
             self.backups_view.delete_requested.connect(self.request_delete_backup)
             self.backups_view.schedule_changed.connect(backups.save_schedule)
         backups.scheduled_finished.connect(self.notify)
+        network = self.network_controller
+        if self.network_view is not None:
+            network.state_changed.connect(self.network_view.show_state)
+            self.network_view.open_requested.connect(network.open_port)
+            self.network_view.close_requested.connect(network.close_port)
+            self.network_view.check_requested.connect(network.check_from_internet)
+            self.network_view.copy_requested.connect(self._copy_address)
+            self.network_view.open_url_requested.connect(self._open_web_page)
+            # The port lives in server.properties: read it again when the properties change.
+            properties.state_changed.connect(lambda _state: network.refresh())
 
         console = self.console_controller
         console.lines_appended.connect(self.dashboard_view.console.append_lines)
@@ -409,6 +426,8 @@ class MainWindow(QMainWindow):
         self.worlds_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.backups_controller.show_server(selected_id)
         self.backups_controller.set_active_server(self.dashboard_controller.active_server_id)
+        self.network_controller.show_server(selected_id)
+        self.network_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.sample_metrics()
         self.show_address(selected_id)
 
@@ -503,6 +522,9 @@ class MainWindow(QMainWindow):
         address = lookup.address(server_id) if lookup is not None and server_id is not None else None
         self.dashboard_view.show_address(address)
 
+    def _open_web_page(self, url: str) -> None:
+        QDesktopServices.openUrl(QUrl(url))
+
     def _copy_address(self, text: str) -> None:
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
@@ -519,6 +541,7 @@ class MainWindow(QMainWindow):
         active = self.dashboard_controller.active_server_id
         self.backups_controller.set_active_server(active)
         self.worlds_controller.set_active_server(active)
+        self.network_controller.set_active_server(active)
 
     def _on_properties_state(self, state: object) -> None:
         message = getattr(state, "message", None)
@@ -746,6 +769,7 @@ class MainWindow(QMainWindow):
             or self.management_controller.busy
             or self.backups_controller.busy
             or self.worlds_controller.busy
+            or self.network_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
             or self.page_host.pages
             or self.content_host.pages
@@ -1033,6 +1057,7 @@ class MainWindow(QMainWindow):
             or self.management_controller.busy
             or self.backups_controller.busy
             or self.worlds_controller.busy
+            or self.network_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
         ):
             event.ignore()

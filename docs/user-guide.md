@@ -7,6 +7,7 @@ from installing it to fixing common problems.
 [Create a server](#create-a-server) · [Import a server](#import-an-existing-server) ·
 [Start, stop, restart](#start-stop-and-restart) · [Console](#console) ·
 [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) ·
+[Play with friends](#play-with-friends-over-the-internet) ·
 [App settings](#app-settings) · [Where files are](#where-your-files-are) ·
 [Troubleshooting](#troubleshooting)
 
@@ -155,6 +156,28 @@ The **Backups** tab keeps copies of the server: the world and settings, without 
 If MCServer or Windows was closed while a server was running, MCServer tells you on the next start
 and offers to open the backups.
 
+## Play with friends over the internet
+
+The **Network** tab shows where players connect and helps friends outside your home join.
+
+- **On your network** — players on the same Wi-Fi or network use the LAN address shown here.
+- **Open port** — MCServer asks your router (UPnP) to forward the server's port to this PC and shows
+  the address friends type, for example `93.184.216.34:25565`. **Close port** undoes it, and MCServer
+  closes the port by itself when it exits. Windows may ask whether Java may use the network: choose
+  **Allow**.
+- **Check from the internet** — with the server running, MCServer asks two outside services whether
+  the server can be reached: api.ipify.org (your public address) and api.mcsrvstat.us (connects like
+  a player). They see your public address and port; nothing else is sent. Answers may be up to a
+  minute old.
+- **Ports closed? Use a tunnel** — when no router answers, the router refuses, or your provider
+  shares one public address among many customers (carrier-grade NAT), a port cannot be opened from
+  your PC. A tunnel works anyway: [playit.gg](https://playit.gg/download) is free — install it, add
+  a *Minecraft Java* tunnel for the server's local port and share the address it shows. You can
+  also forward the port by hand in your router's settings (TCP, to the LAN address shown).
+
+Anyone who knows the address can try to join. Keep **online-mode** on and consider a whitelist on
+the **Properties** tab.
+
 ## App settings
 
 Open **Settings** at the bottom left (Ctrl+,).
@@ -213,8 +236,9 @@ in Settings. Check the console for errors.
 (unsaved changes since the last autosave are lost).
 
 **Friends can't join** — check that they use the address shown under **Players connect to** and
-that the server is *Running*. Over the internet, the port has to be forwarded on your router, and
-Windows Firewall must allow Java (Windows asks the first time a server starts).
+that the server is *Running*. Over the internet, use the **Network** tab: **Open port**, then
+**Check from the internet**; if ports stay closed, use a tunnel such as playit.gg. Windows Firewall
+must allow Java (Windows asks the first time a server starts).
 
 **Something else** — press **Details…** on an error to see the technical details and copy them,
 then [report the problem](https://github.com/theloomik/MCServer/issues/new/choose). Attaching
