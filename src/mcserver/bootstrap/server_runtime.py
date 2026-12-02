@@ -12,6 +12,7 @@ from mcserver.application.backups import BackupService
 from mcserver.application.errors import ServerStopTimedOut
 from mcserver.application.java_setup import JavaSetup
 from mcserver.application.ports import JavaRuntimeProvider, Scheduler, ServerConfigurationRepository
+from mcserver.application.public_access import PublicAccess
 from mcserver.application.server_activity import ServerActivity
 from mcserver.application.server_address import ServerAddressLookup
 from mcserver.application.server_adoption import ServerAdoption
@@ -30,6 +31,7 @@ from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ServerProvisioning
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
+from mcserver.infrastructure.internet_check import WebInternetCheck
 from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
 from mcserver.infrastructure.network import lan_ipv4_address
@@ -49,6 +51,7 @@ from mcserver.infrastructure.server_folders import LocalServerFolderAdoption
 from mcserver.infrastructure.server_properties_file import FileServerPropertiesStore
 from mcserver.infrastructure.session_markers import FileSessionMarkerStore
 from mcserver.infrastructure.settings_store import JsonApplicationSettingsStore
+from mcserver.infrastructure.upnp import UpnpPortMapper
 from mcserver.infrastructure.windows_job import ProcessGuard, default_process_guard
 from mcserver.infrastructure.world_folders import LocalWorldStore
 from mcserver.infrastructure.zip_backup_store import ZipBackupStore
@@ -97,6 +100,8 @@ class ServerRuntime:
     """World folders of each server (M3-BE-07)."""
     jar_catalog: ServerJarCatalog
     """Official Paper and Vanilla server JARs, downloaded and verified (M3-BE-06)."""
+    public_access: PublicAccess | None = None
+    """Opens the server port on the router (UPnP) and checks it from the internet; closed again on exit."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -115,6 +120,8 @@ class ServerRuntime:
             stopped = False
         finally:
             dispatcher_stopped = self.output.close(10.0 if timeout is None else max(timeout, 1.0))
+            if self.public_access is not None:
+                self.public_access.close_all()
         return stopped and dispatcher_stopped
 
     def __enter__(self) -> "ServerRuntime":
@@ -178,6 +185,7 @@ def build_server_runtime(
     backups = BackupService(configurations, coordinator, backup_store)
     activity = ServerActivity(lambda server_id: _max_players(properties, server_id))
     output.subscribe(activity.on_line, replay=False)
+    address = ServerAddressLookup(properties, lan_ipv4_address)
     return ServerRuntime(
         coordinator=coordinator,
         output=output,
@@ -199,7 +207,8 @@ def build_server_runtime(
         ),
         activity=activity,
         auto_restart=AutoRestartPolicy(lambda: settings.current.auto_restart),
-        address=ServerAddressLookup(properties, lan_ipv4_address),
+        address=address,
+        public_access=PublicAccess(address, lan_ipv4_address, UpnpPortMapper(), WebInternetCheck()),
     )
 
 

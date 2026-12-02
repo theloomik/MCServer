@@ -9,6 +9,7 @@ from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.public_access import PublicAccess
 from mcserver.application.server_activity import ServerActivity
 from mcserver.application.server_address import ServerAddressLookup
 from mcserver.application.server_adoption import ServerAdoption
@@ -59,6 +60,7 @@ class PresentationServices:
         worlds: WorldService | None = None,
         jar_catalog: ServerJarCatalog | None = None,
         system_memory_mb: int | None = None,
+        public_access: PublicAccess | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -99,6 +101,8 @@ class PresentationServices:
         """World folders of each server."""
         self.jar_catalog = jar_catalog
         """Official server JARs to download."""
+        self.public_access = public_access
+        """Opening the server port on the router and checking it from the internet."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer
