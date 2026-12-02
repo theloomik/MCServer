@@ -11,9 +11,20 @@ from pathlib import PurePath
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from mcserver.domain.server_configuration import MAX_MEMORY_MB, MIN_MEMORY_MB, ServerConfiguration
+from mcserver.domain.server_presets import TEMPLATES, template
 from mcserver.presentation import icons, theme
 from mcserver.presentation.controllers.server_creation import (
     ChosenJar,
@@ -160,6 +171,22 @@ class CreateServerDialog(FormDialog):
         focus = self.download_button if self._download_jar is not None else self.browse_button
         self._field("source_jar", "create.source_jar.label", software, "create.source_jar.hint", focus=focus)
 
+        self.template_combo = QComboBox()
+        for preset in TEMPLATES:
+            self.template_combo.addItem(text(f"create.template.{preset.key}"), preset.key)
+        self.template_combo.currentIndexChanged.connect(self._on_template)
+        self.template_combo.setAccessibleName(text("create.template.label"))
+        self.template_hint = QLabel(text("create.template.hint.default"))
+        self.template_hint.setObjectName("fieldHint")
+        self.template_hint.setWordWrap(True)
+        template_box = QWidget()
+        template_layout = QVBoxLayout(template_box)
+        template_layout.setContentsMargins(0, 0, 0, 0)
+        template_layout.setSpacing(4)
+        template_layout.addWidget(self.template_combo)
+        template_layout.addWidget(self.template_hint)
+        self.add_field(text("create.template.label"), template_box)
+
         self.memory_slider = MemorySlider(self._messages, self._system_memory_mb)
         self.memory_slider.changed.connect(lambda _value: self._refresh_validation())
         self._field("memory_mb", "create.memory_mb.label", self.memory_slider, None, focus=self.memory_slider.slider)
@@ -265,7 +292,15 @@ class CreateServerDialog(FormDialog):
             server_type=self._chosen.server_type if self._chosen else None,
             minecraft_version=self._chosen.minecraft_version if self._chosen else None,
             installer=self._chosen.installer if self._chosen else False,
+            template=str(self.template_combo.currentData() or "default"),
         )
+
+    def _on_template(self) -> None:
+        chosen = template(str(self.template_combo.currentData() or "default"))
+        self.template_hint.setText(self._messages.text(f"create.template.hint.{chosen.key}"))
+        if chosen.memory_mb is not None:
+            slider = self.memory_slider.slider
+            slider.setValue(min(slider.maximum(), max(slider.minimum(), chosen.memory_mb // 1024)))
 
     def _on_server_id_edited(self, value: str) -> None:
         if self._directory_follows_id:

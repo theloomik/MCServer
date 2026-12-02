@@ -8,6 +8,7 @@ from pathlib import Path
 from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
+from mcserver.application.jar_updates import JarUpdates
 from mcserver.application.java_setup import JavaSetup
 from mcserver.application.player_stats import PlayerSessions
 from mcserver.application.players import PlayerManagement
@@ -69,6 +70,7 @@ class PresentationServices:
         player_sessions: PlayerSessions | None = None,
         tasks: ServerTasks | None = None,
         text_files: ServerTextFiles | None = None,
+        jar_updates: JarUpdates | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -119,6 +121,8 @@ class PresentationServices:
         """Scheduled restarts and commands."""
         self.text_files = text_files
         """Logs, crash reports and config files."""
+        self.jar_updates = jar_updates
+        """Newer Paper and Purpur builds."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer
