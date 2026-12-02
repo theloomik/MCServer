@@ -34,6 +34,9 @@ _FIELDS = (
     "autostart_server",
     "check_for_updates",
     "last_update_check",
+    "notify_server",
+    "notify_players",
+    "notify_lag",
 )
 
 

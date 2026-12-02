@@ -255,6 +255,11 @@ The **Network** tab shows where players connect and helps friends outside your h
 Anyone who knows the address can try to join. Keep **online-mode** on and consider a whitelist on
 the **Properties** tab.
 
+**Discord** — at the bottom of the **Network** tab, paste a Discord webhook address (in Discord:
+channel settings › Integrations › Webhooks › New webhook › Copy webhook URL), choose what to post
+(start, stop, crash, players joining or leaving, lag) and press **Save**; **Send a test** checks it.
+Messages mention nobody. Empty the field to turn it off.
+
 ## App settings
 
 Open **Settings** at the bottom left (Ctrl+,).
@@ -270,6 +275,9 @@ Open **Settings** at the bottom left (Ctrl+,).
   stop the server or exit. *Start with Windows* (installed MCServer only) starts it there when you
   sign in, and *Start a server when MCServer opens* starts the server you choose, so it is up whenever
   the PC is on.
+- **Notifications** — Windows notifications while MCServer is in the background: when a server
+  starts, stops or crashes, when players join or leave (off by default) and when a server lags
+  (it reports that it can't keep up; at most every 10 minutes).
 - **Updates** — once a day MCServer asks GitHub for the latest release (turn it off here). *Check now*
   asks at once; when a newer version exists, *Download and install* downloads the installer, checks
   it against the SHA-256 GitHub lists, and runs it after you agree (MCServer closes; a running server

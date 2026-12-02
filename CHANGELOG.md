@@ -27,6 +27,8 @@
   notification area; optional start with Windows and a server that starts with MCServer.
 - **Updates for MCServer itself** — a daily check on GitHub and *Download and install* with a
   verified installer.
+- **Notifications** — Windows notifications while MCServer is in the background (start, stop,
+  crash, players, lag), and optional Discord messages per server through a webhook.
 - **Network tab: play with friends over the internet** — open the server port on your router in one
   click (UPnP), see the address friends type, check from the internet whether the server can be
   reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind

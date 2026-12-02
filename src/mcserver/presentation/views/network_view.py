@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -14,13 +16,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mcserver.application.discord import DiscordSettings
 from mcserver.application.public_access import AccessVerdict, PublicAccessStatus
 from mcserver.application.server_address import ServerAddress
+from mcserver.application.server_events import EventKind
 from mcserver.presentation.controllers.network import TUNNEL_URL, NetworkState
 from mcserver.presentation.errors import render_message
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.widgets import Banner, button, caption, icon_button, repolish, set_icon
 
+DISCORD_EVENTS = (
+    EventKind.STARTED,
+    EventKind.STOPPED,
+    EventKind.CRASHED,
+    EventKind.PLAYER_JOINED,
+    EventKind.PLAYER_LEFT,
+    EventKind.LAGGING,
+)
 _CLOSED_VERDICTS = (AccessVerdict.NO_ROUTER, AccessVerdict.SHARED_ADDRESS, AccessVerdict.REFUSED)
 """Outcomes after which the tunnel is the way forward."""
 
@@ -55,6 +67,8 @@ class NetworkView(QFrame):
     check_requested = Signal()
     copy_requested = Signal(str)
     open_url_requested = Signal(str)
+    discord_save_requested = Signal(str, object)  # webhook address, frozenset[EventKind]
+    discord_test_requested = Signal(str)
 
     def __init__(self, messages: Messages) -> None:
         """Build the empty view."""
@@ -121,6 +135,34 @@ class NetworkView(QFrame):
         self.tunnel_button.clicked.connect(lambda: self.open_url_requested.emit(TUNNEL_URL))
         self.manual_label = _hint()
 
+        # Discord.
+        self.discord_caption = caption(text("discord.caption"))
+        self.discord_intro = _body(text("discord.intro"))
+        self.discord_edit = QLineEdit()
+        self.discord_edit.setPlaceholderText(text("discord.placeholder"))
+        self.discord_edit.setAccessibleName(text("discord.address"))
+        self.discord_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
+        self.discord_checks: dict[EventKind, QCheckBox] = {}
+        events_row = QHBoxLayout()
+        events_row.setSpacing(12)
+        for kind in DISCORD_EVENTS:
+            check = QCheckBox(text(f"discord.event.{kind.value}"))
+            self.discord_checks[kind] = check
+            events_row.addWidget(check)
+        events_row.addStretch(1)
+        self.discord_save_button = button(text("discord.save"), "secondary", "check")
+        self.discord_save_button.clicked.connect(self._on_discord_save)
+        self.discord_test_button = button(text("discord.test"), "secondary", "external")
+        self.discord_test_button.clicked.connect(
+            lambda: self.discord_test_requested.emit(self.discord_edit.text().strip())
+        )
+        discord_actions = QHBoxLayout()
+        discord_actions.setSpacing(8)
+        discord_actions.addWidget(self.discord_save_button)
+        discord_actions.addWidget(self.discord_test_button)
+        discord_actions.addStretch(1)
+        self.discord_hint = _hint(text("discord.privacy"))
+
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(20, 16, 20, 18)
@@ -143,6 +185,13 @@ class NetworkView(QFrame):
         layout.addWidget(self.tunnel_label)
         layout.addWidget(self.tunnel_button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.manual_label)
+        layout.addSpacing(10)
+        layout.addWidget(self.discord_caption)
+        layout.addWidget(self.discord_intro)
+        layout.addWidget(self.discord_edit)
+        layout.addLayout(events_row)
+        layout.addLayout(discord_actions)
+        layout.addWidget(self.discord_hint)
         layout.addStretch(1)
         scroller = QScrollArea()
         scroller.setWidgetResizable(True)
@@ -231,6 +280,21 @@ class NetworkView(QFrame):
         if status.verdict is AccessVerdict.NO_ROUTER:
             return text("network.status.no_router"), "notice"
         return text("network.status.no_network"), "notice"
+
+    def show_discord(self, settings: DiscordSettings | None) -> None:
+        """Show a server's Discord settings (``None`` hides the section)."""
+        widgets = (self.discord_caption, self.discord_intro, self.discord_edit, self.discord_save_button)
+        for widget in (*widgets, self.discord_test_button, self.discord_hint, *self.discord_checks.values()):
+            widget.setVisible(settings is not None)
+        if settings is None:
+            return
+        self.discord_edit.setText(settings.webhook_url or "")
+        for kind, check in self.discord_checks.items():
+            check.setChecked(kind in settings.events)
+
+    def _on_discord_save(self) -> None:
+        events = frozenset(kind for kind, check in self.discord_checks.items() if check.isChecked())
+        self.discord_save_requested.emit(self.discord_edit.text().strip(), events)
 
     @property
     def suggests_tunnel(self) -> bool:

@@ -27,8 +27,10 @@ from PySide6.QtWidgets import (
 
 from mcserver import APP_NAME
 from mcserver.application.backups import BackupInfo
+from mcserver.application.discord import DiscordSettings, clean_webhook
 from mcserver.application.errors import JavaNotFound, JavaVersionTooOld
 from mcserver.application.ports import StartOptions
+from mcserver.application.server_events import EventKind, ServerEvent, StatusPoint, status_events
 from mcserver.application.server_health import UncleanShutdown
 from mcserver.domain.lifecycle import ServerState
 from mcserver.domain.players import PlayerList
@@ -124,6 +126,12 @@ def open_folder_with_system(path: Path) -> bool:
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
 
+class EventBridge(QObject):
+    """Moves server events (from any thread) to the GUI thread."""
+
+    received = Signal(object)
+
+
 class MainWindow(QMainWindow):
     """Top-level window: builds controllers and views from services and wires them together.
 
@@ -192,6 +200,9 @@ class MainWindow(QMainWindow):
         """Only the first window of a session starts the chosen server and checks for updates."""
         self._quitting = False
         self._tray_told = False
+        self._status_point: StatusPoint | None = None
+        self._event_bridge = EventBridge(self)
+        self._unsubscribe_events: Callable[[], None] | None = None
         self.first_run_controller: FirstRunController | None = None
         self.first_run_dialog: FirstRunDialog | None = None
         self.edit_dialog: EditServerDialog | None = None
@@ -469,6 +480,17 @@ class MainWindow(QMainWindow):
             self.tray.stop_requested.connect(lambda: self.dashboard_controller.stop_active())
             self.tray.exit_requested.connect(self.request_exit)
             self.tray.show()
+        self._event_bridge.received.connect(self._on_server_event)
+        events = self._services.server_events
+        if events is not None:
+            self._unsubscribe_events = events.subscribe(self._event_bridge.received.emit)
+        if self._services.discord is not None:
+            self._services.discord.set_formatter(self.event_text)
+        if self.poller is not None:
+            self.poller.changed.connect(self._publish_status_events)
+        if self.network_view is not None:
+            self.network_view.discord_save_requested.connect(self.save_discord)
+            self.network_view.discord_test_requested.connect(self.test_discord)
         self.app_updates_controller.found.connect(self._on_app_update_found)
         self.app_updates_controller.downloaded.connect(self._on_app_update_downloaded)
         updates = self.updates_controller
@@ -516,6 +538,7 @@ class MainWindow(QMainWindow):
         self.backups_controller.show_server(selected_id)
         self.backups_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.network_controller.show_server(selected_id)
+        self._show_discord(selected_id)
         self.network_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.players_controller.show_server(selected_id)
         self.tasks_controller.show_server(selected_id)
@@ -1103,6 +1126,83 @@ class MainWindow(QMainWindow):
 
     # --- background running, start with Windows and updates (2.1) -------------------------------
 
+    # --- server events: Windows notifications and Discord (2.1) -------------------------------
+
+    def event_text(self, event: ServerEvent) -> str:
+        """Return the text of ``event`` in the window's language (also used for Discord)."""
+        return self._messages.text(f"events.{event.kind.value}", server_id=event.server_id, player=event.player)
+
+    def _publish_status_events(self, snapshot: object) -> None:
+        events = self._services.server_events
+        state = getattr(snapshot, "state", None)
+        if events is None or not isinstance(state, ServerState):
+            return
+        point = StatusPoint(state, getattr(snapshot, "active_server_id", None), getattr(snapshot, "last_failure", None))
+        previous, self._status_point = self._status_point, point
+        if previous is not None:
+            for event in status_events(previous, point):
+                events.publish(event)
+
+    def _on_server_event(self, event: object) -> None:
+        """Show a Windows notification for ``event`` while MCServer is in the background (if wanted)."""
+        settings = self._services.settings
+        if not isinstance(event, ServerEvent) or self.tray is None or settings is None:
+            return
+        if self.isVisible() and self.isActiveWindow():
+            return  # the window shows it already
+        current = settings.current
+        wanted = {
+            EventKind.STARTED: current.notify_server,
+            EventKind.STOPPED: current.notify_server,
+            EventKind.CRASHED: current.notify_server,
+            EventKind.PLAYER_JOINED: current.notify_players,
+            EventKind.PLAYER_LEFT: current.notify_players,
+            EventKind.LAGGING: current.notify_lag,
+        }
+        if wanted.get(event.kind, False):
+            self.tray.message(APP_NAME, self.event_text(event))
+
+    def _show_discord(self, server_id: str | None) -> None:
+        view, discord = self.network_view, self._services.discord
+        if view is None:
+            return
+        if discord is None or server_id is None:
+            view.show_discord(None)
+            return
+        try:
+            view.show_discord(discord.settings(server_id))
+        except Exception:
+            view.show_discord(DiscordSettings())
+
+    def save_discord(self, address: str, events: object) -> None:
+        """Store the selected server's Discord settings."""
+        discord, server_id = self._services.discord, self.network_controller.state.server_id
+        if discord is None or server_id is None:
+            return
+        try:
+            settings = DiscordSettings(
+                clean_webhook(address), frozenset(events) if isinstance(events, frozenset) else frozenset()
+            )
+            discord.save(server_id, settings)
+        except Exception as error:
+            self._notify_error(error)
+            return
+        key = "discord.saved" if settings.enabled else "discord.off"
+        self.notify(UserMessage(key, {"server_id": server_id}), "success")
+
+    def test_discord(self, address: str) -> None:
+        """Send a test message to the typed webhook."""
+        discord, server_id = self._services.discord, self.network_controller.state.server_id
+        url = clean_webhook(address)
+        if discord is None or server_id is None or url is None:
+            return
+        text = self._messages.text("discord.test_message", server_id=server_id)
+        self.background.run(
+            lambda: discord.send_test(url, text),
+            lambda _result: self.notify(UserMessage("discord.test_sent"), "success"),
+            self._notify_error,
+        )
+
     def start_autostart_server(self) -> bool:
         """Start the server chosen in Settings › Background; return whether a start began."""
         settings = self._services.settings
@@ -1432,6 +1532,11 @@ class MainWindow(QMainWindow):
         if self._torn_down:
             return
         self._torn_down = True
+        if self._unsubscribe_events is not None:
+            self._unsubscribe_events()
+            self._unsubscribe_events = None
+        if self.tray is not None:
+            self.tray.hide()  # a rebuilt window (language change) brings its own icon
         if self.poller is not None:
             self.poller.stop()
         self.metrics_timer.stop()
