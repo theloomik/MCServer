@@ -32,6 +32,7 @@ from mcserver.application.server_output import DEFAULT_OUTPUT_CAPACITY, ServerOu
 from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ServerProvisioning
 from mcserver.application.server_tasks import ServerTasks
+from mcserver.application.server_text_files import ServerTextFiles
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
 from mcserver.infrastructure.internet_check import WebInternetCheck
@@ -58,6 +59,7 @@ from mcserver.infrastructure.server_properties_file import FileServerPropertiesS
 from mcserver.infrastructure.session_markers import FileSessionMarkerStore
 from mcserver.infrastructure.settings_store import JsonApplicationSettingsStore
 from mcserver.infrastructure.task_store import FileTaskStore
+from mcserver.infrastructure.text_files import LocalTextFiles
 from mcserver.infrastructure.upnp import UpnpPortMapper
 from mcserver.infrastructure.windows_job import ProcessGuard, default_process_guard
 from mcserver.infrastructure.world_folders import LocalWorldStore
@@ -115,6 +117,8 @@ class ServerRuntime:
     """Join and leave history for play-time statistics."""
     tasks: ServerTasks | None = None
     """Scheduled restarts and commands of each server."""
+    text_files: ServerTextFiles | None = None
+    """Logs, crash reports and config files of each server."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -228,6 +232,7 @@ def build_server_runtime(
         players=PlayerManagement(FilePlayerListStore(folders), properties, coordinator, MojangProfiles()),
         player_sessions=player_sessions,
         tasks=ServerTasks(FileTaskStore(folders)),
+        text_files=ServerTextFiles(LocalTextFiles(folders), lambda: coordinator.active_server_id),
     )
 
 

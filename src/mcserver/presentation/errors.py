@@ -40,6 +40,7 @@ from mcserver.application.progress import OperationCancelled
 from mcserver.application.public_access import InternetCheckUnavailable, PortMappingError
 from mcserver.application.server_catalog import CatalogUnavailable, DownloadFailed
 from mcserver.application.server_coordinator import FailureKind, ServerFailure
+from mcserver.application.server_text_files import ConfigChangedOnDisk, UnsupportedTextFile
 from mcserver.application.settings import InvalidSettings
 from mcserver.application.worlds import (
     InvalidWorldName,
@@ -156,6 +157,10 @@ def _describe_runtime_error(error: BaseException, details: str) -> UserMessage |
         return UserMessage("errors.player_lists_busy", {}, details)
     if isinstance(error, InvalidTask):
         return UserMessage("errors.invalid_task", {"reason": str(error)}, details)
+    if isinstance(error, ConfigChangedOnDisk):
+        return UserMessage("errors.config_changed", {"name": error.name}, details)
+    if isinstance(error, UnsupportedTextFile):
+        return UserMessage("errors.text_file", {"name": error.name, "reason": error.reason}, details)
     if isinstance(error, DownloadFailed):
         return UserMessage("errors.download_failed", {"file_name": error.file_name, "reason": error.reason}, details)
     if isinstance(error, WorldNotFound):

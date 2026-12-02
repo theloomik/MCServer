@@ -25,6 +25,7 @@ from mcserver.application.server_output import ServerOutputBuffer
 from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ServerProvisioning
 from mcserver.application.server_tasks import ServerTasks
+from mcserver.application.server_text_files import ServerTextFiles
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
 from mcserver.presentation.metrics_history import MetricsHistory
@@ -67,6 +68,7 @@ class PresentationServices:
         players: PlayerManagement | None = None,
         player_sessions: PlayerSessions | None = None,
         tasks: ServerTasks | None = None,
+        text_files: ServerTextFiles | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -115,6 +117,8 @@ class PresentationServices:
         """Play-time statistics from join and leave lines."""
         self.tasks = tasks
         """Scheduled restarts and commands."""
+        self.text_files = text_files
+        """Logs, crash reports and config files."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer
