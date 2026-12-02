@@ -78,6 +78,7 @@ class Setup:
         legacy: Legacy | None = None,
         delete_answer: bool | None = False,
         first_run_guide: bool = False,
+        window_options: dict[str, Any] | None = None,
         **extra_services: Any,
     ) -> None:
         self.repository = InMemoryRepository(*configurations)
@@ -118,6 +119,7 @@ class Setup:
             ask_delete=ask_delete,
             notify_unclean=lambda _incident: None,
             first_run_guide=first_run_guide,
+            **(window_options or {}),
         )
         qtbot.addWidget(self.window)
         self.window.show()

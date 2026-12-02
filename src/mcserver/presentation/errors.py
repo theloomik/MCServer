@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from mcserver.application.app_updates import AppUpdateUnavailable
 from mcserver.application.backup_schedule import INTERVAL_HOURS_RANGE, KEEP_RANGE, InvalidBackupSchedule
 from mcserver.application.backups import BackupFailed, BackupNotFound, BackupNotPossible
 from mcserver.application.errors import (
@@ -158,6 +159,8 @@ def _describe_runtime_error(error: BaseException, details: str) -> UserMessage |
         return UserMessage("errors.player_lists_busy", {}, details)
     if isinstance(error, InvalidTask):
         return UserMessage("errors.invalid_task", {"reason": str(error)}, details)
+    if isinstance(error, AppUpdateUnavailable):
+        return UserMessage("errors.app_update", {"reason": error.reason}, details)
     if isinstance(error, ServerInstallFailed):
         return UserMessage("errors.install_failed", {"reason": error.reason}, details)
     if isinstance(error, ConfigChangedOnDisk):

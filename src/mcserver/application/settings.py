@@ -42,6 +42,14 @@ class ApplicationSettings:
     """The first-run guide was finished or skipped (M4-GUI-08); it can be opened again from the File menu."""
     theme: str | None = None
     """``dark`` or ``light``; ``None`` follows the Windows app mode (M4 light theme)."""
+    close_to_tray: bool = True
+    """Closing the window while a server runs keeps MCServer running in the notification area (2.1)."""
+    autostart_server: str | None = None
+    """A server started when MCServer opens (2.1)."""
+    check_for_updates: bool = True
+    """Ask GitHub once a day whether a newer MCServer exists (2.1)."""
+    last_update_check: str | None = None
+    """When that was last done (ISO date and time, UTC)."""
 
     def __post_init__(self) -> None:
         """Reject values the application cannot use."""
@@ -59,7 +67,16 @@ class ApplicationSettings:
         ):
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise InvalidSettings(f"The {name} must be between {low} and {high} seconds.")
-        for flag in ("legacy_import_offered", "auto_restart", "first_run_completed"):
+        for text_value in (self.autostart_server, self.last_update_check):
+            if text_value is not None and (not isinstance(text_value, str) or not text_value or len(text_value) > 200):
+                raise InvalidSettings("Invalid text setting.")
+        for flag in (
+            "legacy_import_offered",
+            "auto_restart",
+            "first_run_completed",
+            "close_to_tray",
+            "check_for_updates",
+        ):
             if not isinstance(getattr(self, flag), bool):
                 raise InvalidSettings(f"{flag} must be true or false.")
 

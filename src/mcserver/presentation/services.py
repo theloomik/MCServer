@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from mcserver.application.app_updates import AppUpdates
 from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
 from mcserver.application.jar_updates import JarUpdates
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.launch_at_login import LaunchAtLogin
 from mcserver.application.player_stats import PlayerSessions
 from mcserver.application.players import PlayerManagement
 from mcserver.application.public_access import PublicAccess
@@ -71,6 +73,8 @@ class PresentationServices:
         tasks: ServerTasks | None = None,
         text_files: ServerTextFiles | None = None,
         jar_updates: JarUpdates | None = None,
+        app_updates: AppUpdates | None = None,
+        launch_at_login: LaunchAtLogin | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -123,6 +127,10 @@ class PresentationServices:
         """Logs, crash reports and config files."""
         self.jar_updates = jar_updates
         """Newer Paper and Purpur builds."""
+        self.app_updates = app_updates
+        """Newer versions of MCServer itself."""
+        self.launch_at_login = launch_at_login
+        """The "start with Windows" entry."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer

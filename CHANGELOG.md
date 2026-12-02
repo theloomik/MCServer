@@ -23,6 +23,10 @@
 - **Optimised Java settings** (Aikar's flags) with one tick in **Edit…**, and explanations for the
   settings that cost the most performance.
 - **Newer Paper and Purpur builds** are offered on the dashboard and installed after a backup.
+- **Runs in the background** — closing the window while a server runs keeps MCServer in the
+  notification area; optional start with Windows and a server that starts with MCServer.
+- **Updates for MCServer itself** — a daily check on GitHub and *Download and install* with a
+  verified installer.
 - **Network tab: play with friends over the internet** — open the server port on your router in one
   click (UPnP), see the address friends type, check from the internet whether the server can be
   reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind
