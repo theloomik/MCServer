@@ -7,6 +7,11 @@
 - **Players tab** — see who is online and kick, ban or make them operator; manage the whitelist,
   operators and bans (as commands while the server runs, in its files while it is stopped); play
   time, visits and daily peaks per player.
+- **Schedule tab** — a daily restart (players are warned in the chat 10, 5 and 1 minutes before)
+  and console commands at a time of day or every few minutes.
+- **Backups** — every new backup is read back and checked before it counts; **Check** repeats that
+  for any backup; backups can go to a folder of your choice (another drive); automatic backups can
+  be limited by total size.
 - **Network tab: play with friends over the internet** — open the server port on your router in one
   click (UPnP), see the address friends type, check from the internet whether the server can be
   reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind

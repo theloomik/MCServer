@@ -31,6 +31,7 @@ from mcserver.application.server_metrics import ServerMetrics
 from mcserver.application.server_output import DEFAULT_OUTPUT_CAPACITY, ServerOutputBuffer
 from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ServerProvisioning
+from mcserver.application.server_tasks import ServerTasks
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
 from mcserver.infrastructure.internet_check import WebInternetCheck
@@ -38,7 +39,7 @@ from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
 from mcserver.infrastructure.mojang_profiles import MojangProfiles
 from mcserver.infrastructure.network import lan_ipv4_address
-from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog, ServerFolders
+from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog
 from mcserver.infrastructure.psutil_metrics import PsutilProcessMetrics
 from mcserver.infrastructure.recycle_bin import RecycleBinServerFilesRemover
 from mcserver.infrastructure.server_catalog_http import DownloadCache, HttpClient, MojangCatalog, PaperCatalog
@@ -50,11 +51,13 @@ from mcserver.infrastructure.server_configuration_store import (
     JsonServerConfigurationRepository,
     StoredServerLaunchSettings,
 )
+from mcserver.infrastructure.server_data import ServerFolders
 from mcserver.infrastructure.server_files import LocalServerFilesystem
 from mcserver.infrastructure.server_folders import LocalServerFolderAdoption
 from mcserver.infrastructure.server_properties_file import FileServerPropertiesStore
 from mcserver.infrastructure.session_markers import FileSessionMarkerStore
 from mcserver.infrastructure.settings_store import JsonApplicationSettingsStore
+from mcserver.infrastructure.task_store import FileTaskStore
 from mcserver.infrastructure.upnp import UpnpPortMapper
 from mcserver.infrastructure.windows_job import ProcessGuard, default_process_guard
 from mcserver.infrastructure.world_folders import LocalWorldStore
@@ -110,6 +113,8 @@ class ServerRuntime:
     """Whitelist, operators, bans and kicks."""
     player_sessions: PlayerSessions | None = None
     """Join and leave history for play-time statistics."""
+    tasks: ServerTasks | None = None
+    """Scheduled restarts and commands of each server."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -222,6 +227,7 @@ def build_server_runtime(
         public_access=PublicAccess(address, lan_ipv4_address, UpnpPortMapper(), WebInternetCheck()),
         players=PlayerManagement(FilePlayerListStore(folders), properties, coordinator, MojangProfiles()),
         player_sessions=player_sessions,
+        tasks=ServerTasks(FileTaskStore(folders)),
     )
 
 

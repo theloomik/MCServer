@@ -33,5 +33,6 @@ Only the latest release gets security fixes.
   would. Both services see your public address and the port; nothing else is sent.
 - **Files:** everything stays in `%LOCALAPPDATA%\MCServer`. MCServer never deletes server files
   permanently; deleted servers, worlds and backups go to the Recycle Bin.
+  If you choose another folder for a server's backups, MCServer writes them there too.
 - **Server processes** are tied to MCServer (a Windows Job Object), so a server does not keep
   running hidden if MCServer itself crashes.

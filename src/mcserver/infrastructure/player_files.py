@@ -12,45 +12,18 @@ import logging
 import os
 import threading
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from mcserver.application.player_stats import SessionEvent, SessionEventKind
-from mcserver.application.ports import ServerConfigurationRepository
 from mcserver.domain.players import PlayerList, PlayerRecord, dashed_uuid
+from mcserver.infrastructure.server_data import DATA_DIRECTORY, ServerFolders, write_atomic
 
 _logger = logging.getLogger(__name__)
 
-DATA_DIRECTORY = ".mcserver"
 SESSION_LOG = "sessions.jsonl"
 OLD_SESSION_LOG = "sessions.1.jsonl"
 MAX_SESSION_LOG_BYTES = 1_000_000
 MAX_LIST_BYTES = 5_000_000
-
-
-class ServerFolders:
-    """Map server identifiers to their folders inside the servers root."""
-
-    def __init__(self, servers_directory: Path, repository: ServerConfigurationRepository) -> None:
-        """Look directories up through ``repository``."""
-        self._root = servers_directory.resolve()
-        self._repository = repository
-
-    def folder(self, server_id: str) -> Path:
-        """Return the folder of ``server_id``; raise ``LookupError`` when it is unknown or outside the root."""
-        path = (self._root / self._repository.get(server_id).directory).resolve()
-        if path.parent != self._root:
-            raise LookupError(f"The folder of '{server_id}' resolves outside the servers root.")
-        return path
-
-
-def _write_atomic(path: Path, text: str) -> None:
-    temporary = path.with_name(f".{path.name}.tmp")
-    with temporary.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, path)
 
 
 def _record(entry: dict[str, Any]) -> PlayerRecord | None:
@@ -108,7 +81,7 @@ class FilePlayerListStore:
     def save(self, server_id: str, kind: PlayerList, records: tuple[PlayerRecord, ...]) -> None:
         """Write the entries in the server's own format (two-space indent)."""
         path = self._folders.folder(server_id) / kind.file_name
-        _write_atomic(path, json.dumps([_entry(kind, record) for record in records], indent=2) + "\n")
+        write_atomic(path, json.dumps([_entry(kind, record) for record in records], indent=2) + "\n")
 
 
 class FileSessionLog:
@@ -163,4 +136,4 @@ def _event(line: str) -> SessionEvent | None:
     return SessionEvent(at, kind, player if isinstance(player, str) else "")
 
 
-__all__ = ["FilePlayerListStore", "FileSessionLog", "ServerFolders"]
+__all__ = ["FilePlayerListStore", "FileSessionLog"]

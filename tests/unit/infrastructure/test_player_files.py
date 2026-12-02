@@ -16,7 +16,8 @@ from mcserver.application.players import PlayerLookupUnavailable
 from mcserver.domain.players import PlayerList, PlayerRecord
 from mcserver.infrastructure import player_files
 from mcserver.infrastructure.mojang_profiles import MojangProfiles
-from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog, ServerFolders
+from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog
+from mcserver.infrastructure.server_data import ServerFolders
 
 
 class Repository:
