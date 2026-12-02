@@ -419,6 +419,7 @@ QPlainTextEdit#console {{
 QLabel#consolePrompt {{ color: {CONSOLE_COMMAND}; font-family: {MONO_FAMILY}; font-weight: 700; }}
 QLabel#consolePrompt:disabled {{ color: {TEXT_FAINT}; }}
 QLineEdit#consoleInput {{ font-family: {MONO_FAMILY}; font-size: 12px; }}
+QPlainTextEdit#codeView {{ font-family: {MONO_FAMILY}; font-size: 12px; padding: 6px 10px; border: none; }}
 QLabel#consoleUnavailable {{ color: {TEXT_MUTED}; padding: 16px; background-color: {SURFACE_CONSOLE}; }}
 
 /* Welcome */

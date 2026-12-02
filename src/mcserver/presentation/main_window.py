@@ -38,6 +38,7 @@ from mcserver.presentation.adapters.output_bridge import OutputBridge
 from mcserver.presentation.adapters.status_poller import StatusPoller
 from mcserver.presentation.controllers.backups import BackupsController
 from mcserver.presentation.controllers.console import ConsoleController
+from mcserver.presentation.controllers.files import FilesController
 from mcserver.presentation.controllers.first_run import Ending, FirstRunController
 from mcserver.presentation.controllers.jar_catalog import JarCatalogController
 from mcserver.presentation.controllers.network import NetworkController
@@ -68,6 +69,7 @@ from mcserver.presentation.i18n import Messages, resolve_language
 from mcserver.presentation.notifications import NotificationCenter
 from mcserver.presentation.services import PresentationServices
 from mcserver.presentation.views.backups_view import BackupsView, format_created_at
+from mcserver.presentation.views.files_view import FilesView
 from mcserver.presentation.views.modal_host import ModalHost
 from mcserver.presentation.views.network_view import NetworkView
 from mcserver.presentation.views.page_host import PageHost
@@ -216,6 +218,7 @@ class MainWindow(QMainWindow):
         self.worlds_controller = WorldsController(services.worlds, self.background, self)
         self.network_controller = NetworkController(services.public_access, self.background, self)
         self.tasks_controller = TasksController(services.tasks, self.background, self)
+        self.files_controller = FilesController(services.text_files, self.background, self)
         self.players_controller = PlayersController(services.players, services.player_sessions, self.background, self)
         self.jar_catalog_controller = (
             JarCatalogController(services.jar_catalog, self.background, self) if services.jar_catalog else None
@@ -249,6 +252,10 @@ class MainWindow(QMainWindow):
         if self.tasks_controller.available:
             self.tasks_view = TasksView(messages)
             self.dashboard_view.add_tab("schedule", self.tasks_view)
+        self.files_view: FilesView | None = None
+        if self.files_controller.available:
+            self.files_view = FilesView(messages)
+            self.dashboard_view.add_tab("files", self.files_view)
         self.network_view: NetworkView | None = None
         if self.network_controller.available:
             self.network_view = NetworkView(messages)
@@ -443,6 +450,14 @@ class MainWindow(QMainWindow):
             self.tasks_view.add_requested.connect(self.request_add_task)
             self.tasks_view.remove_requested.connect(self.request_remove_task)
             self.tasks_view.toggle_requested.connect(tasks.set_enabled)
+        files = self.files_controller
+        if self.files_view is not None:
+            files.state_changed.connect(self.files_view.show_state)
+            self.files_view.log_requested.connect(files.open_log)
+            self.files_view.config_requested.connect(self.request_open_config)
+            self.files_view.save_requested.connect(files.save_config)
+            self.files_view.revert_requested.connect(self.files_view.revert)
+            self.files_view.refresh_requested.connect(files.refresh)
         network = self.network_controller
         if self.network_view is not None:
             network.state_changed.connect(self.network_view.show_state)
@@ -478,13 +493,19 @@ class MainWindow(QMainWindow):
         self.network_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.players_controller.show_server(selected_id)
         self.tasks_controller.show_server(selected_id)
+        self.files_controller.show_server(selected_id)
+        self.files_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.players_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.sample_metrics()
         self.show_address(selected_id)
 
     def _on_server_picked(self, server_id: object) -> None:
         """Picking a server closes open pages first; a page that is still working keeps the old selection."""
-        if not self.page_host.dismiss_all() or not self.content_host.dismiss_all():
+        if (
+            not self.page_host.dismiss_all()
+            or not self.content_host.dismiss_all()
+            or not self._discard_unsaved_config()
+        ):
             self.server_list_view.show_state(self.server_list_controller.state)
             return
         self.server_list_controller.select(server_id if isinstance(server_id, str) else None)
@@ -565,10 +586,12 @@ class MainWindow(QMainWindow):
         if activity is None or snapshot is None:
             self.dashboard_view.show_activity(None)
             self.players_controller.set_online(())
+            self.dashboard_view.console.set_players(())
         else:
             current = activity.snapshot(snapshot.server_id)
             self.dashboard_view.show_activity(current)
             self.players_controller.set_online(current.players)
+            self.dashboard_view.console.set_players(current.players)
 
     def show_address(self, server_id: str | None) -> None:
         """Show the LAN address of ``server_id`` in the server card (M3-GUI-05)."""
@@ -597,6 +620,7 @@ class MainWindow(QMainWindow):
         self.worlds_controller.set_active_server(active)
         self.network_controller.set_active_server(active)
         self.players_controller.set_active_server(active)
+        self.files_controller.set_active_server(active)
 
     def _on_properties_state(self, state: object) -> None:
         message = getattr(state, "message", None)
@@ -638,6 +662,26 @@ class MainWindow(QMainWindow):
         current = self.backups_controller.state.location or str(Path.home())
         folder = QFileDialog.getExistingDirectory(self, self._messages.text("backups.location.title"), current)
         return folder or None
+
+    def request_open_config(self, name: str) -> None:
+        """Open another config file, after asking whether to drop unsaved changes."""
+        if self._discard_unsaved_config():
+            self.files_controller.open_config(name)
+
+    def _discard_unsaved_config(self) -> bool:
+        view = self.files_view
+        if view is None or not view.has_unsaved_changes:
+            return True
+        text = self._messages.text
+        answer = ask(
+            self,
+            text("files.discard.title"),
+            text("files.discard.text"),
+            [Choice("cancel", text("dialog.cancel")), Choice("discard", text("files.discard.ok"), "danger")],
+            tone="danger",
+            default="cancel",
+        )
+        return answer == "discard"
 
     def request_add_task(self, kind: object) -> None:
         """Ask for a new scheduled restart or command."""
@@ -907,6 +951,7 @@ class MainWindow(QMainWindow):
             or self.network_controller.busy
             or self.players_controller.busy
             or self.tasks_controller.busy
+            or self.files_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
             or self.page_host.pages
             or self.content_host.pages
@@ -1197,6 +1242,7 @@ class MainWindow(QMainWindow):
             or self.network_controller.busy
             or self.players_controller.busy
             or self.tasks_controller.busy
+            or self.files_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
         ):
             event.ignore()

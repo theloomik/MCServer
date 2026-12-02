@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 from collections import deque
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QTextCharFormat, QTextCursor
+from PySide6.QtCore import QStringListModel, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QKeyEvent, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
+    QCompleter,
     QFrame,
     QLabel,
     QLineEdit,
@@ -18,10 +19,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from mcserver.domain.console_commands import suggestions
 from mcserver.presentation import theme
 from mcserver.presentation.controllers.console import ConsoleLine, LineLevel
 from mcserver.presentation.i18n import Messages
-from mcserver.presentation.views.widgets import button, icon_label, panel_bar
+from mcserver.presentation.views.find_bar import FindBar
+from mcserver.presentation.views.widgets import button, icon_button, icon_label, panel_bar
 
 MAX_CONSOLE_LINES = 5000
 MAX_HISTORY = 100
@@ -108,6 +111,8 @@ class ServerConsoleView(QFrame):
         bar.addWidget(title)
         bar.addWidget(self.count_label, 1)
         bar.addWidget(self.filter_combo)
+        self.find_button = icon_button("search", messages.text("console.find"), "toolButton")
+        bar.addWidget(self.find_button)
         bar.addWidget(self.save_button)
         bar.addWidget(self.clear_button)
 
@@ -138,6 +143,13 @@ class ServerConsoleView(QFrame):
         self._error = self._char_format(theme.DANGER_TEXT)
         self._command = self._char_format(theme.CONSOLE_COMMAND)
         self._warning = self._char_format(theme.WARNING_TEXT)
+        self._player = self._char_format(theme.ACCENT)
+        self._player.setFontWeight(QFont.Weight.DemiBold)
+        self._players: tuple[str, ...] = ()
+        self._player_pattern: re.Pattern[str] | None = None
+        self.find_bar = FindBar(self.text, messages, self)
+        self.find_button.clicked.connect(self.find_bar.open_bar)
+        self.find_button.setEnabled(available)
 
         command_bar, row = panel_bar("bottom")
         row.setContentsMargins(12, 8, 8, 8)
@@ -148,6 +160,12 @@ class ServerConsoleView(QFrame):
         self.input.setAccessibleName(messages.text("a11y.console_command"))
         self.prompt.setBuddy(self.input)
         self.input.returnPressed.connect(self._submit)
+        self._suggestions = QStringListModel(list(suggestions()), self)
+        self.completer = QCompleter(self._suggestions, self)
+        self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.completer.setMaxVisibleItems(10)
+        self.input.setCompleter(self.completer)
         self.send_button = button(messages.text("console.send"), "secondary", None, "consoleSend")
         self.send_button.clicked.connect(self._submit)
         row.addWidget(self.prompt)
@@ -160,6 +178,7 @@ class ServerConsoleView(QFrame):
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
         layout.addWidget(toolbar)
+        layout.addWidget(self.find_bar)
         layout.addWidget(self.pages, 1)
         layout.addWidget(command_bar)
 
@@ -203,14 +222,37 @@ class ServerConsoleView(QFrame):
             body = self._format(line)
             prefix = _PREFIX.match(line.text)
             if prefix is None:
-                cursor.insertText(line.text, body)
+                self._insert_with_players(cursor, line.text, body)
                 continue
             # "[18:02:10 INFO]:" is dimmed; a warning or error level keeps its colour.
             cursor.insertText(prefix.group(0), self._dim if body is self._normal else body)
-            cursor.insertText(line.text[prefix.end() :], body)
+            self._insert_with_players(cursor, line.text[prefix.end() :], body)
         cursor.endEditBlock()
         if follow:
             scrollbar.setValue(scrollbar.maximum())
+
+    def _insert_with_players(self, cursor: QTextCursor, text: str, body: QTextCharFormat) -> None:
+        """Insert ``text``, showing known player names in the accent colour (on ordinary lines)."""
+        pattern = self._player_pattern
+        if pattern is None or body is not self._normal:
+            cursor.insertText(text, body)
+            return
+        position = 0
+        for match in pattern.finditer(text):
+            cursor.insertText(text[position : match.start()], body)
+            cursor.insertText(match.group(0), self._player)
+            position = match.end()
+        cursor.insertText(text[position:], body)
+
+    def set_players(self, players: tuple[str, ...]) -> None:
+        """Know the online players: they are suggested in commands and highlighted in new lines."""
+        names = tuple(sorted({name for name in players if name}, key=str.lower))
+        if names == self._players:
+            return
+        self._players = names
+        alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+        self._player_pattern = re.compile(rf"(?<![\w.])(?:{alternatives})(?!\w)") if names else None
+        self._suggestions.setStringList(list(suggestions(names)))
 
     def _format(self, line: ConsoleLine) -> QTextCharFormat:
         level = line.level

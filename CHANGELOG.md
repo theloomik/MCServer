@@ -12,6 +12,11 @@
 - **Backups** — every new backup is read back and checked before it counts; **Check** repeats that
   for any backup; backups can go to a folder of your choice (another drive); automatic backups can
   be limited by total size.
+- **Files tab** — read logs (also older `.log.gz`) and crash reports, with the recognised cause of a
+  crash; edit config files (`bukkit.yml`, `spigot.yml`, `config/`, plugin configs) with a `.bak` copy
+  of the previous version, saved only while the server is stopped.
+- **Console** — find with Ctrl+F (every match highlighted), command suggestions with online players'
+  names, and player names highlighted in the output.
 - **Network tab: play with friends over the internet** — open the server port on your router in one
   click (UPnP), see the address friends type, check from the internet whether the server can be
   reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind

@@ -6,7 +6,7 @@ from installing it to fixing common problems.
 **Contents:** [Install](#install) · [First launch](#first-launch) · [Java](#java) ·
 [Create a server](#create-a-server) · [Import a server](#import-an-existing-server) ·
 [Start, stop, restart](#start-stop-and-restart) · [Console](#console) ·
-[Players](#players) · [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) · [Schedule](#schedule) ·
+[Players](#players) · [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) · [Schedule](#schedule) · [Files](#files) ·
 [Play with friends](#play-with-friends-over-the-internet) ·
 [App settings](#app-settings) · [Where files are](#where-your-files-are) ·
 [Troubleshooting](#troubleshooting)
@@ -117,6 +117,10 @@ The console on the **Overview** tab shows the server's output live.
   `op YourName`. ↑ and ↓ go through earlier commands. Ctrl+K jumps to the command line.
 - **All lines / Warnings and errors** filters the output.
 - **Save…** saves the output to a file; **Clear** empties the view (not the server's log files).
+- **Find** (the magnifier, or Ctrl+F) — highlights every match; Enter and Shift+Enter move between
+  them.
+- While you type a command, MCServer suggests common commands, with the names of online players
+  filled in (for example `kick Steve`). Online players' names are highlighted in new lines.
 
 ## Players
 
@@ -191,6 +195,19 @@ The **Schedule** tab runs things by themselves while MCServer is open and the se
 
 A time missed while the PC slept or MCServer was closed is skipped, not run late.
 
+## Files
+
+The **Files** tab shows the server's own files.
+
+- **Logs and crash reports** — read the server's logs (`logs/`, older `.log.gz` files included) and
+  crash reports. A crash report shows its description and, when MCServer recognises the cause (for
+  example too little memory), what to do. Ctrl+F finds text.
+- **Config files** — edit `bukkit.yml`, `spigot.yml`, the files in `config/` (Paper) and plugin
+  configs in `plugins/`. Saving (Ctrl+S) works while the server is stopped; the previous version is
+  kept as `<file>.bak`, and changes apply on the next start. If another program changed the file
+  after you opened it, MCServer does not overwrite it. `server.properties` has its own
+  **Properties** tab.
+
 ## Play with friends over the internet
 
 The **Network** tab shows where players connect and helps friends outside your home join.
@@ -227,7 +244,7 @@ Open **Settings** at the bottom left (Ctrl+,).
   **About MCServer** (version and project page).
 
 Keyboard shortcuts: Ctrl+N new server · Ctrl+R start · Ctrl+, settings · F5 refresh the list ·
-Ctrl+1…7 tabs · Ctrl+L server list · Ctrl+K console.
+Ctrl+1…8 tabs · Ctrl+L server list · Ctrl+K console.
 
 ## Where your files are
 
