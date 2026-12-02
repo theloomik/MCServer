@@ -20,6 +20,12 @@ Only the latest release gets security fixes.
 - **Network:** besides those downloads, MCServer contacts nothing on the internet unless you ask it
   to on the **Network** tab. It sends no analytics or telemetry. The "Players connect to" address is
   read from this PC; nothing is sent to find it.
+- **Updates:** once a day (unless turned off in Settings › Updates) MCServer asks api.github.com for
+  the latest MCServer release. An installer is downloaded only when you choose *Download and
+  install*, from GitHub's release hosts, and is run only if its size and SHA-256 match what GitHub
+  lists for the file.
+- **Start with Windows:** a per-user entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
+  written only when you turn the setting on and removed when you turn it off.
 - **Players tab:** when you add a player to a list of a *stopped* online-mode server, MCServer asks
   api.mojang.com for that player's account ID; the request carries only the name you typed. Join
   and leave times are kept for the statistics in `.mcserver/sessions.jsonl` inside the server folder,
