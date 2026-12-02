@@ -6,11 +6,9 @@ from datetime import datetime
 
 from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QCheckBox,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QListWidget,
     QProgressBar,
@@ -28,11 +26,10 @@ from mcserver.presentation.controllers.players import PlayersState
 from mcserver.presentation.errors import render_message
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.charts import DayBars
-from mcserver.presentation.views.widgets import Banner, button, caption
+from mcserver.presentation.views.widgets import Banner, button, caption, data_table
 
 LISTS = (PlayerList.WHITELIST, PlayerList.OPERATORS, PlayerList.BANNED)
 STAT_COLUMNS = ("player", "time", "sessions", "last_seen")
-TABLE_ROW_HEIGHT = 34
 
 
 def _hint(text: str = "") -> QLabel:
@@ -40,26 +37,6 @@ def _hint(text: str = "") -> QLabel:
     label.setObjectName("fieldHint")
     label.setWordWrap(True)
     return label
-
-
-def _table(columns: int, headers: list[str], accessible_name: str) -> QTableWidget:
-    table = QTableWidget(0, columns)
-    table.setAccessibleName(accessible_name)
-    table.setHorizontalHeaderLabels([header.upper() for header in headers])
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.verticalHeader().hide()
-    table.setShowGrid(False)
-    table.setFrameShape(QFrame.Shape.NoFrame)
-    table.verticalHeader().setDefaultSectionSize(TABLE_ROW_HEIGHT)
-    header = table.horizontalHeader()
-    header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-    for column in range(columns - 1):
-        header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-    header.setSectionResizeMode(columns - 1, QHeaderView.ResizeMode.Stretch)
-    table.setMinimumHeight(TABLE_ROW_HEIGHT * 3 + 30)
-    return table
 
 
 def format_duration(seconds: int) -> tuple[int, int]:
@@ -133,7 +110,7 @@ class PlayersView(QFrame):
             page_layout.setContentsMargins(0, 8, 0, 0)
             page_layout.setSpacing(8)
             headers = [text("players.column.name"), text(f"players.column.detail.{kind.value}")]
-            table = _table(2, headers, text(f"players.list.{kind.value}"))
+            table = data_table(2, headers, text(f"players.list.{kind.value}"))
             table.itemSelectionChanged.connect(self._update_buttons)
             add = button(text(f"players.add.{kind.value}"), "secondary", "plus")
             add.clicked.connect(lambda _checked=False, list_kind=kind: self.add_requested.emit(list_kind))
@@ -152,7 +129,7 @@ class PlayersView(QFrame):
             self.list_tabs.addTab(page, text(f"players.list.{kind.value}"))
 
         # Statistics.
-        self.stats_table = _table(
+        self.stats_table = data_table(
             len(STAT_COLUMNS),
             [text(f"players.stats.column.{name}") for name in STAT_COLUMNS],
             text("players.stats.a11y"),
