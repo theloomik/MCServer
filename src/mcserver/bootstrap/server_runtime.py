@@ -11,6 +11,8 @@ from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
 from mcserver.application.errors import ServerStopTimedOut
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.player_stats import PlayerSessions
+from mcserver.application.players import PlayerManagement
 from mcserver.application.ports import JavaRuntimeProvider, Scheduler, ServerConfigurationRepository
 from mcserver.application.public_access import PublicAccess
 from mcserver.application.server_activity import ServerActivity
@@ -34,7 +36,9 @@ from mcserver.application.worlds import WorldService
 from mcserver.infrastructure.internet_check import WebInternetCheck
 from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
+from mcserver.infrastructure.mojang_profiles import MojangProfiles
 from mcserver.infrastructure.network import lan_ipv4_address
+from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog, ServerFolders
 from mcserver.infrastructure.psutil_metrics import PsutilProcessMetrics
 from mcserver.infrastructure.recycle_bin import RecycleBinServerFilesRemover
 from mcserver.infrastructure.server_catalog_http import DownloadCache, HttpClient, MojangCatalog, PaperCatalog
@@ -102,6 +106,10 @@ class ServerRuntime:
     """Official Paper and Vanilla server JARs, downloaded and verified (M3-BE-06)."""
     public_access: PublicAccess | None = None
     """Opens the server port on the router (UPnP) and checks it from the internet; closed again on exit."""
+    players: PlayerManagement | None = None
+    """Whitelist, operators, bans and kicks."""
+    player_sessions: PlayerSessions | None = None
+    """Join and leave history for play-time statistics."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -185,6 +193,9 @@ def build_server_runtime(
     backups = BackupService(configurations, coordinator, backup_store)
     activity = ServerActivity(lambda server_id: _max_players(properties, server_id))
     output.subscribe(activity.on_line, replay=False)
+    folders = ServerFolders(servers_directory, configurations)
+    player_sessions = PlayerSessions(FileSessionLog(folders))
+    output.subscribe(player_sessions.on_line, replay=False)
     address = ServerAddressLookup(properties, lan_ipv4_address)
     return ServerRuntime(
         coordinator=coordinator,
@@ -209,6 +220,8 @@ def build_server_runtime(
         auto_restart=AutoRestartPolicy(lambda: settings.current.auto_restart),
         address=address,
         public_access=PublicAccess(address, lan_ipv4_address, UpnpPortMapper(), WebInternetCheck()),
+        players=PlayerManagement(FilePlayerListStore(folders), properties, coordinator, MojangProfiles()),
+        player_sessions=player_sessions,
     )
 
 

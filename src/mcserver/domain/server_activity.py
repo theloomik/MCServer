@@ -27,6 +27,7 @@ _LIST_VANILLA = re.compile(r"^There are (?P<count>\d+) of a max of (?P<max>\d+) 
 _LIST_PAPER = re.compile(r"^There (?:are|is) (?P<count>\d+) out of maximum (?P<max>\d+) players? online\.?$")
 _TPS = re.compile(r"^TPS from last 1m, 5m, 15m: \*?(?P<tps>\d+(?:\.\d+)?)")
 _STARTING = re.compile(r"^Starting minecraft server version ")
+_STOPPING = re.compile(r"^Stopping (?:the )?server$")
 
 
 class ActivityKind(str, Enum):
@@ -37,6 +38,8 @@ class ActivityKind(str, Enum):
     LEFT = "left"
     PLAYER_LIST = "player_list"
     TPS = "tps"
+    STOPPING = "stopping"
+    """The server began to shut down (it saves and disconnects everyone)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,4 +79,6 @@ def parse_activity_line(line: str) -> ActivityEvent | None:
         return ActivityEvent(ActivityKind.TPS, tps=min(20.0, float(match.group("tps"))))
     if _STARTING.match(message):
         return ActivityEvent(ActivityKind.STARTING)
+    if _STOPPING.match(message):
+        return ActivityEvent(ActivityKind.STOPPING)
     return None

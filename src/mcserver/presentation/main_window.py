@@ -29,6 +29,7 @@ from mcserver.application.backups import BackupInfo
 from mcserver.application.errors import JavaNotFound, JavaVersionTooOld
 from mcserver.application.ports import StartOptions
 from mcserver.application.server_health import UncleanShutdown
+from mcserver.domain.players import PlayerList
 from mcserver.domain.server_configuration import ServerConfiguration
 from mcserver.presentation import appearance, theme
 from mcserver.presentation.adapters.output_bridge import OutputBridge
@@ -38,6 +39,7 @@ from mcserver.presentation.controllers.console import ConsoleController
 from mcserver.presentation.controllers.first_run import Ending, FirstRunController
 from mcserver.presentation.controllers.jar_catalog import JarCatalogController
 from mcserver.presentation.controllers.network import NetworkController
+from mcserver.presentation.controllers.players import PlayersController
 from mcserver.presentation.controllers.properties import PropertiesController
 from mcserver.presentation.controllers.server_creation import ServerCreationController
 from mcserver.presentation.controllers.server_dashboard import ServerDashboardController
@@ -54,6 +56,7 @@ from mcserver.presentation.dialogs.edit_server_dialog import EditServerDialog
 from mcserver.presentation.dialogs.error_details_dialog import ErrorDetailsDialog
 from mcserver.presentation.dialogs.first_run import FirstRunDialog
 from mcserver.presentation.dialogs.java_setup_dialog import JavaChoice, JavaSetupDialog, pick_java_with_system_dialog
+from mcserver.presentation.dialogs.player_dialogs import PlayerDialogs, QtPlayerDialogs
 from mcserver.presentation.dialogs.settings_dialog import SettingsDialog
 from mcserver.presentation.dialogs.world_dialogs import QtWorldDialogs, WorldDialogs
 from mcserver.presentation.errors import UserMessage, describe_error, render_message
@@ -64,6 +67,7 @@ from mcserver.presentation.views.backups_view import BackupsView, format_created
 from mcserver.presentation.views.modal_host import ModalHost
 from mcserver.presentation.views.network_view import NetworkView
 from mcserver.presentation.views.page_host import PageHost
+from mcserver.presentation.views.players_view import PlayersView
 from mcserver.presentation.views.server_dashboard_view import ServerDashboardView
 from mcserver.presentation.views.server_list_view import ServerListView
 from mcserver.presentation.views.server_properties_view import ServerPropertiesView
@@ -141,6 +145,7 @@ class MainWindow(QMainWindow):
         choose_log_path: LogPathChooser | None = None,
         auto_restart_delay_ms: int | None = None,
         world_dialogs: WorldDialogs | None = None,
+        player_dialogs: PlayerDialogs | None = None,
         first_run_guide: bool = False,
     ) -> None:
         """Build the window from already-created services and messages, then load the servers.
@@ -164,6 +169,7 @@ class MainWindow(QMainWindow):
         self._confirm_delete_backup = confirm_delete_backup or self._ask_to_delete_backup
         self._choose_log_path = choose_log_path or self._ask_log_path
         self._world_dialogs = world_dialogs or QtWorldDialogs(self, messages)
+        self._player_dialogs = player_dialogs or QtPlayerDialogs(self, messages)
         self.create_dialog: CreateServerDialog | None = None
         self._first_run_guide = first_run_guide
         self.first_run_controller: FirstRunController | None = None
@@ -201,6 +207,7 @@ class MainWindow(QMainWindow):
         )
         self.worlds_controller = WorldsController(services.worlds, self.background, self)
         self.network_controller = NetworkController(services.public_access, self.background, self)
+        self.players_controller = PlayersController(services.players, services.player_sessions, self.background, self)
         self.jar_catalog_controller = (
             JarCatalogController(services.jar_catalog, self.background, self) if services.jar_catalog else None
         )
@@ -210,6 +217,10 @@ class MainWindow(QMainWindow):
 
         self.server_list_view = ServerListView(messages)
         self.dashboard_view = ServerDashboardView(messages, services.servers_root, self.console_controller.available)
+        self.players_view: PlayersView | None = None
+        if self.players_controller.available:
+            self.players_view = PlayersView(messages)
+            self.dashboard_view.add_tab("players", self.players_view)
         self.properties_view: ServerPropertiesView | None = None
         if self.properties_controller.available:
             self.properties_view = ServerPropertiesView(messages)
@@ -395,6 +406,16 @@ class MainWindow(QMainWindow):
             self.backups_view.delete_requested.connect(self.request_delete_backup)
             self.backups_view.schedule_changed.connect(backups.save_schedule)
         backups.scheduled_finished.connect(self.notify)
+        players = self.players_controller
+        if self.players_view is not None:
+            players.state_changed.connect(self.players_view.show_state)
+            self.players_view.add_requested.connect(self.request_add_player)
+            self.players_view.remove_requested.connect(self.request_remove_player)
+            self.players_view.kick_requested.connect(self.request_kick_player)
+            self.players_view.ban_requested.connect(self.request_ban_player)
+            self.players_view.op_requested.connect(lambda name: players.add(PlayerList.OPERATORS, name))
+            self.players_view.whitelist_toggled.connect(players.set_whitelist)
+            self.players_view.refresh_requested.connect(players.refresh)
         network = self.network_controller
         if self.network_view is not None:
             network.state_changed.connect(self.network_view.show_state)
@@ -428,6 +449,8 @@ class MainWindow(QMainWindow):
         self.backups_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.network_controller.show_server(selected_id)
         self.network_controller.set_active_server(self.dashboard_controller.active_server_id)
+        self.players_controller.show_server(selected_id)
+        self.players_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.sample_metrics()
         self.show_address(selected_id)
 
@@ -513,8 +536,11 @@ class MainWindow(QMainWindow):
         activity = self._services.activity
         if activity is None or snapshot is None:
             self.dashboard_view.show_activity(None)
+            self.players_controller.set_online(())
         else:
-            self.dashboard_view.show_activity(activity.snapshot(snapshot.server_id))
+            current = activity.snapshot(snapshot.server_id)
+            self.dashboard_view.show_activity(current)
+            self.players_controller.set_online(current.players)
 
     def show_address(self, server_id: str | None) -> None:
         """Show the LAN address of ``server_id`` in the server card (M3-GUI-05)."""
@@ -542,11 +568,37 @@ class MainWindow(QMainWindow):
         self.backups_controller.set_active_server(active)
         self.worlds_controller.set_active_server(active)
         self.network_controller.set_active_server(active)
+        self.players_controller.set_active_server(active)
 
     def _on_properties_state(self, state: object) -> None:
         message = getattr(state, "message", None)
         if message is not None and message.key in ("properties.saved", "properties.saved_restart"):
             self.worlds_controller.refresh()
+
+    def request_add_player(self, kind: object) -> None:
+        """Ask for a player to whitelist, make operator or ban."""
+        if not isinstance(kind, PlayerList):
+            return
+        answer = self._player_dialogs.new_entry(kind)
+        if answer is not None:
+            self.players_controller.add(kind, *answer)
+
+    def request_remove_player(self, kind: object, name: str) -> None:
+        """Take a player off a list after asking."""
+        if isinstance(kind, PlayerList) and self._player_dialogs.confirm_remove(kind, name):
+            self.players_controller.remove(kind, name)
+
+    def request_kick_player(self, name: str) -> None:
+        """Ask for a reason, then disconnect the player."""
+        reason = self._player_dialogs.reason("kick", name)
+        if reason is not None:
+            self.players_controller.kick(name, reason)
+
+    def request_ban_player(self, name: str) -> None:
+        """Ask for a reason, then ban the player."""
+        reason = self._player_dialogs.reason("ban", name)
+        if reason is not None:
+            self.players_controller.add(PlayerList.BANNED, name, reason)
 
     def request_new_world(self) -> None:
         """Ask for a name and seed; the server generates the world on its next start (M3-GUI-07)."""
@@ -770,6 +822,7 @@ class MainWindow(QMainWindow):
             or self.backups_controller.busy
             or self.worlds_controller.busy
             or self.network_controller.busy
+            or self.players_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
             or self.page_host.pages
             or self.content_host.pages
@@ -1058,6 +1111,7 @@ class MainWindow(QMainWindow):
             or self.backups_controller.busy
             or self.worlds_controller.busy
             or self.network_controller.busy
+            or self.players_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
         ):
             event.ignore()

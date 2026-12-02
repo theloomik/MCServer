@@ -64,6 +64,11 @@ EXPECTED: dict[str, str] = {
     "mcserver.application.server_catalog.CatalogUnavailable": "errors.catalog_unavailable",
     "mcserver.application.server_catalog.DownloadCancelled": "progress.cancelled",
     "mcserver.application.server_catalog.DownloadFailed": "errors.download_failed",
+    # application/players.py and domain/players.py
+    "mcserver.application.players.PlayerListsBusy": "errors.player_lists_busy",
+    "mcserver.application.players.PlayerLookupUnavailable": "errors.player_lookup_unavailable",
+    "mcserver.application.players.PlayerNotFound": "errors.player_not_found",
+    "mcserver.domain.players.InvalidPlayerName": "errors.invalid_player_name",
     # application/public_access.py
     "mcserver.application.public_access.InternetCheckUnavailable": "errors.internet_check_unavailable",
     "mcserver.application.public_access.PortMappingError": "errors.port_mapping_failed",

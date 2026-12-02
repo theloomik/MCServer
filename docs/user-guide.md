@@ -6,7 +6,7 @@ from installing it to fixing common problems.
 **Contents:** [Install](#install) · [First launch](#first-launch) · [Java](#java) ·
 [Create a server](#create-a-server) · [Import a server](#import-an-existing-server) ·
 [Start, stop, restart](#start-stop-and-restart) · [Console](#console) ·
-[Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) ·
+[Players](#players) · [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) ·
 [Play with friends](#play-with-friends-over-the-internet) ·
 [App settings](#app-settings) · [Where files are](#where-your-files-are) ·
 [Troubleshooting](#troubleshooting)
@@ -118,6 +118,22 @@ The console on the **Overview** tab shows the server's output live.
 - **All lines / Warnings and errors** filters the output.
 - **Save…** saves the output to a file; **Clear** empties the view (not the server's log files).
 
+## Players
+
+The **Players** tab shows who is online, who may join, and who played how long.
+
+- **Online now** — while the server runs: select a player to **Kick…**, **Ban…** (with an optional
+  reason) or **Make operator**.
+- **Who may join** — **Only players on the whitelist can join** turns the whitelist on or off. The
+  **Whitelist**, **Operators** and **Banned** lists can be changed at any time: while the server runs,
+  changes are sent to it as commands and apply at once; while it is stopped, MCServer edits its
+  `whitelist.json`, `ops.json` and `banned-players.json`. For an online-mode server, adding a player
+  while it is stopped asks Mojang (api.mojang.com) for the player's account ID; in offline mode the
+  ID is worked out on your PC.
+- **Statistics** — play time, visits and last seen per player, and the most players online at once
+  on each of the last 14 days. MCServer counts from the join and leave lines in the console, starting
+  with version 2.1; a plugin that changes those lines hides the players it changes.
+
 ## Server settings
 
 The **Properties** tab edits the server's `server.properties`: game mode, difficulty, players,
@@ -192,7 +208,7 @@ Open **Settings** at the bottom left (Ctrl+,).
   **About MCServer** (version and project page).
 
 Keyboard shortcuts: Ctrl+N new server · Ctrl+R start · Ctrl+, settings · F5 refresh the list ·
-Ctrl+1…4 tabs · Ctrl+L server list · Ctrl+K console.
+Ctrl+1…6 tabs · Ctrl+L server list · Ctrl+K console.
 
 ## Where your files are
 
