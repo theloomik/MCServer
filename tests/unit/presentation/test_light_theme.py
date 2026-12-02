@@ -222,3 +222,14 @@ def test_applying_a_theme_points_the_stylesheet_at_its_arrows(qtbot: QtBot, monk
     assert theme.LIGHT["TEXT_SECONDARY"].lstrip("#") in theme.ARROW_DOWN
     appearance.apply_appearance("dark")
     assert theme.DARK["TEXT_SECONDARY"].lstrip("#") in theme.ARROW_DOWN
+
+
+def test_button_icons_take_the_colours_of_the_theme_in_use() -> None:
+    from mcserver.presentation.views.widgets import icon_color
+
+    theme.apply("dark")
+    dark = icon_color("secondary")
+    theme.apply("light")
+    assert icon_color("secondary") == theme.TEXT != dark
+    assert icon_color("primary") == theme.TEXT_ON_ACCENT
+    assert icon_color("unknown") == theme.TEXT_SECONDARY

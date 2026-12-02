@@ -18,12 +18,18 @@ from PySide6.QtWidgets import (
 from mcserver.presentation import icons, theme
 
 BUTTON_KINDS = ("primary", "secondary", "ghost", "danger")
-_ICON_COLORS = {
-    "primary": theme.TEXT_ON_ACCENT,
-    "secondary": theme.TEXT,
-    "ghost": theme.TEXT_SECONDARY,
-    "danger": theme.DANGER_TEXT,
+_ICON_COLOR_TOKENS = {
+    "primary": "TEXT_ON_ACCENT",
+    "secondary": "TEXT",
+    "ghost": "TEXT_SECONDARY",
+    "danger": "DANGER_TEXT",
 }
+"""Theme colour names, read when an icon is drawn so a window built after a theme change gets its colours."""
+
+
+def icon_color(kind: str) -> str:
+    """Return the current theme's icon colour for a button of ``kind``."""
+    return str(getattr(theme, _ICON_COLOR_TOKENS.get(kind, "TEXT_SECONDARY")))
 
 
 def repolish(widget: QWidget) -> None:
@@ -38,7 +44,7 @@ def set_icon(button: QPushButton, name: str | None, kind: str = "secondary") -> 
     if name is None:
         button.setIcon(QIcon())
         return
-    button.setIcon(icons.icon(name, _ICON_COLORS.get(kind, theme.TEXT_SECONDARY)))
+    button.setIcon(icons.icon(name, icon_color(kind)))
     button.setIconSize(QSize(16, 16))
 
 

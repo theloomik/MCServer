@@ -35,6 +35,7 @@ from mcserver.application.errors import (
     ServerStopTimedOut,
     ServerWorldInUse,
 )
+from mcserver.application.players import PlayerListsBusy, PlayerLookupUnavailable, PlayerNotFound
 from mcserver.application.progress import OperationCancelled
 from mcserver.application.public_access import InternetCheckUnavailable, PortMappingError
 from mcserver.application.server_catalog import CatalogUnavailable, DownloadFailed
@@ -49,6 +50,7 @@ from mcserver.application.worlds import (
 )
 from mcserver.domain.diagnostics import FailureHint
 from mcserver.domain.errors import InvalidServerConfiguration
+from mcserver.domain.players import InvalidPlayerName
 from mcserver.domain.server_properties import InvalidServerProperties
 from mcserver.presentation.i18n.catalog import Messages
 
@@ -143,6 +145,14 @@ def _describe_runtime_error(error: BaseException, details: str) -> UserMessage |
         return UserMessage("errors.port_mapping_failed", {"reason": error.reason}, details)
     if isinstance(error, InternetCheckUnavailable):
         return UserMessage("errors.internet_check_unavailable", {"reason": error.reason}, details)
+    if isinstance(error, InvalidPlayerName):
+        return UserMessage("errors.invalid_player_name", {"name": error.name}, details)
+    if isinstance(error, PlayerNotFound):
+        return UserMessage("errors.player_not_found", {"name": error.name}, details)
+    if isinstance(error, PlayerLookupUnavailable):
+        return UserMessage("errors.player_lookup_unavailable", {"reason": error.reason}, details)
+    if isinstance(error, PlayerListsBusy):
+        return UserMessage("errors.player_lists_busy", {}, details)
     if isinstance(error, DownloadFailed):
         return UserMessage("errors.download_failed", {"file_name": error.file_name, "reason": error.reason}, details)
     if isinstance(error, WorldNotFound):
