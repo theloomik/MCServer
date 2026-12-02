@@ -20,6 +20,10 @@ Only the latest release gets security fixes.
 - **Network:** besides those downloads, MCServer contacts nothing on the internet unless you ask it
   to on the **Network** tab. It sends no analytics or telemetry. The "Players connect to" address is
   read from this PC; nothing is sent to find it.
+- **Discord (Network tab, opt-in per server):** event messages, including player names, are posted
+  only to the Discord webhook address you enter (`https://discord.com/api/webhooks/…`, checked
+  before use), with mentions disabled. The address is stored in `.mcserver/discord.json` in the server
+  folder; anyone who has it can post to that channel, so treat it like a password.
 - **Updates:** once a day (unless turned off in Settings › Updates) MCServer asks api.github.com for
   the latest MCServer release. An installer is downloaded only when you choose *Download and
   install*, from GitHub's release hosts, and is run only if its size and SHA-256 match what GitHub

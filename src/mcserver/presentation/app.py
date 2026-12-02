@@ -81,6 +81,8 @@ def build_services(root: Path, java_resolver: JavaRuntimeProvider | None = None)
         jar_updates=runtime.jar_updates,
         app_updates=AppUpdates(GitHubReleases(root.parent / "updates"), __version__, runtime.settings),
         launch_at_login=WindowsLaunchAtLogin(),
+        server_events=runtime.server_events,
+        discord=runtime.discord,
     )
     # A restore cut off by a crash is repaired before anything else touches the server folders.
     runtime.backups.recover_interrupted_restores()

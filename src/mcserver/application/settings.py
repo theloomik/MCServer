@@ -50,6 +50,12 @@ class ApplicationSettings:
     """Ask GitHub once a day whether a newer MCServer exists (2.1)."""
     last_update_check: str | None = None
     """When that was last done (ISO date and time, UTC)."""
+    notify_server: bool = True
+    """Windows notifications when a server starts, stops or crashes while MCServer is in the background."""
+    notify_players: bool = False
+    """Windows notifications when players join or leave."""
+    notify_lag: bool = True
+    """Windows notifications when the server cannot keep up."""
 
     def __post_init__(self) -> None:
         """Reject values the application cannot use."""
@@ -76,6 +82,9 @@ class ApplicationSettings:
             "first_run_completed",
             "close_to_tray",
             "check_for_updates",
+            "notify_server",
+            "notify_players",
+            "notify_lag",
         ):
             if not isinstance(getattr(self, flag), bool):
                 raise InvalidSettings(f"{flag} must be true or false.")

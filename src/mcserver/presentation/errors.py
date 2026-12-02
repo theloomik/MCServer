@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from mcserver.application.app_updates import AppUpdateUnavailable
 from mcserver.application.backup_schedule import INTERVAL_HOURS_RANGE, KEEP_RANGE, InvalidBackupSchedule
 from mcserver.application.backups import BackupFailed, BackupNotFound, BackupNotPossible
+from mcserver.application.discord import DiscordUnavailable, InvalidWebhook
 from mcserver.application.errors import (
     ActiveServerAlreadyExists,
     EulaNotAccepted,
@@ -159,6 +160,10 @@ def _describe_runtime_error(error: BaseException, details: str) -> UserMessage |
         return UserMessage("errors.player_lists_busy", {}, details)
     if isinstance(error, InvalidTask):
         return UserMessage("errors.invalid_task", {"reason": str(error)}, details)
+    if isinstance(error, InvalidWebhook):
+        return UserMessage("errors.invalid_webhook", {}, details)
+    if isinstance(error, DiscordUnavailable):
+        return UserMessage("errors.discord_unavailable", {"reason": error.reason}, details)
     if isinstance(error, AppUpdateUnavailable):
         return UserMessage("errors.app_update", {"reason": error.reason}, details)
     if isinstance(error, ServerInstallFailed):
