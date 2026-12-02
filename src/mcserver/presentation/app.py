@@ -69,6 +69,7 @@ def build_services(root: Path, java_resolver: JavaRuntimeProvider | None = None)
         worlds=runtime.worlds,
         jar_catalog=runtime.jar_catalog,
         system_memory_mb=total_memory_mb(),
+        public_access=runtime.public_access,
     )
     # A restore cut off by a crash is repaired before anything else touches the server folders.
     runtime.backups.recover_interrupted_restores()

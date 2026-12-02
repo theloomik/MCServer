@@ -64,6 +64,9 @@ EXPECTED: dict[str, str] = {
     "mcserver.application.server_catalog.CatalogUnavailable": "errors.catalog_unavailable",
     "mcserver.application.server_catalog.DownloadCancelled": "progress.cancelled",
     "mcserver.application.server_catalog.DownloadFailed": "errors.download_failed",
+    # application/public_access.py
+    "mcserver.application.public_access.InternetCheckUnavailable": "errors.internet_check_unavailable",
+    "mcserver.application.public_access.PortMappingError": "errors.port_mapping_failed",
     # application/settings.py
     "mcserver.application.settings.InvalidSettings": "errors.invalid_settings",
     # application/worlds.py
