@@ -1,11 +1,15 @@
 """Use case that creates a server's configuration and files in one step."""
 
+from collections.abc import Mapping
+
 from mcserver.application.errors import (
     ServerConfigurationNotFound,
     ServerConfigurationStorageError,
     ServerCreationRollbackFailed,
     ServerProvisioningError,
 )
+from mcserver.application.progress import CancelToken
+from mcserver.application.server_installers import ServerInstaller, ServerInstallFailed
 from mcserver.application.server_management import ServerManagement
 from mcserver.application.server_provisioning import ProvisionedServer, ServerProvisioning
 from mcserver.domain.server_configuration import ServerConfiguration
@@ -35,10 +39,16 @@ class ServerCreation:
     crash in that window can leave it behind.
     """
 
-    def __init__(self, management: ServerManagement, provisioning: ServerProvisioning) -> None:
-        """Coordinate existing configuration management and provisioning."""
+    def __init__(
+        self,
+        management: ServerManagement,
+        provisioning: ServerProvisioning,
+        installers: Mapping[str, ServerInstaller] | None = None,
+    ) -> None:
+        """Coordinate management and provisioning; ``installers`` run installer downloads (by server type)."""
         self._management = management
         self._provisioning = provisioning
+        self._installers = dict(installers or {})
 
     def create_server(
         self,
@@ -49,20 +59,47 @@ class ServerCreation:
         memory_mb: int,
         source_jar: str,
         accept_eula: bool = False,
+        server_type: str | None = None,
+        minecraft_version: str | None = None,
+        installer: bool = False,
+        cancel: CancelToken | None = None,
     ) -> ProvisionedServer:
         """Store the configuration, provision its directory and JAR, and return the result.
 
         ``accept_eula`` must come from the user's explicit consent; without it
         the server is created but cannot start until the EULA is accepted.
+        With ``installer`` the JAR is an installer (NeoForge): it runs in the new
+        folder and the configuration then starts the server through the
+        arguments file it wrote. A failed install removes the record like a
+        failed provisioning; the files it wrote stay in the folder.
         """
         configuration = self._management.create_server(
-            server_id=server_id, directory=directory, jar_file=jar_file, memory_mb=memory_mb
+            server_id=server_id,
+            directory=directory,
+            jar_file=jar_file,
+            memory_mb=memory_mb,
+            server_type=server_type,
+            minecraft_version=minecraft_version,
         )
         try:
-            return self._provisioning.provision_server(configuration.server_id, source_jar, accept_eula=accept_eula)
+            provisioned = self._provisioning.provision_server(
+                configuration.server_id, source_jar, accept_eula=accept_eula
+            )
         except (ServerProvisioningError, ServerConfigurationStorageError) as error:
             self._roll_back_configuration(configuration, error)
             raise
+        if not installer:
+            return provisioned
+        runner = self._installers.get(server_type or "")
+        try:
+            if runner is None:
+                raise ServerInstallFailed(f"{server_type or 'this'} servers cannot be installed")
+            arguments = runner.install(directory, jar_file, minecraft_version, cancel)
+            updated = self._management.update_server(server_id, launch_arguments_file=arguments)
+        except (ServerInstallFailed, ServerConfigurationStorageError) as error:
+            self._roll_back_configuration(configuration, error)
+            raise
+        return ProvisionedServer(updated, provisioned.source_jar)
 
     def _roll_back_configuration(self, created: ServerConfiguration, provisioning_error: Exception) -> None:
         """Remove the record created by this call, but only if it is still unchanged."""

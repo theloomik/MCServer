@@ -1,4 +1,4 @@
-"""HTTPS clients for the Mojang and PaperMC catalogs and a verified download cache (M3-BE-06).
+"""HTTPS clients for the Mojang, PaperMC, Purpur, Fabric and NeoForge catalogs and a verified download cache.
 
 Only HTTPS requests to the official hosts below are made. Requests carry a
 generic User-Agent and no information about the user or their servers.
@@ -13,6 +13,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -42,10 +43,18 @@ ALLOWED_HOSTS = frozenset(
         "launcher.mojang.com",
         "fill.papermc.io",
         "fill-data.papermc.io",
+        "api.purpurmc.org",
+        "meta.fabricmc.net",
+        "maven.neoforged.net",
     }
 )
 MOJANG_MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 PAPER_PROJECT = "https://fill.papermc.io/v3/projects/paper"
+PURPUR_PROJECT = "https://api.purpurmc.org/v2/purpur"
+FABRIC_META = "https://meta.fabricmc.net/v2/versions"
+NEOFORGE_MAVEN = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
+_MAX_TEXT_BYTES = 4 * 1024 * 1024
+_SAFE_VERSION = re.compile(r"^[0-9A-Za-z.\-+_]{1,64}$")
 DOWNLOADS_DIRECTORY = ".downloads"
 _UNSTABLE = re.compile(r"-(rc|pre|snapshot)|^\d+w\d+[a-z]$", re.IGNORECASE)
 
@@ -88,6 +97,19 @@ class HttpClient:
             raise
         except (OSError, ValueError) as error:  # URLError and HTTPError are OSErrors
             raise CatalogUnavailable(_describe(error)) from error
+
+    def get_text(self, url: str) -> str:
+        """Return the text at ``url`` (at most 4 MB); raise ``CatalogUnavailable``."""
+        try:
+            with self._open(url) as response:
+                data: bytes = response.read(_MAX_TEXT_BYTES + 1)
+        except CatalogUnavailable:
+            raise
+        except OSError as error:
+            raise CatalogUnavailable(_describe(error)) from error
+        if len(data) > _MAX_TEXT_BYTES:
+            raise CatalogUnavailable("the catalog answer is too large")
+        return data.decode("utf-8", errors="replace")
 
     def stream(self, url: str) -> Iterator[bytes]:
         """Yield the body of ``url`` in chunks; raise ``CatalogUnavailable`` if it cannot be opened."""
@@ -210,6 +232,164 @@ class PaperCatalog:
         )
 
 
+def _safe_version(version: str, what: str) -> str:
+    if not _SAFE_VERSION.match(version):
+        raise CatalogUnavailable(f"{version!r} is not a {what} version")
+    return version
+
+
+class PurpurCatalog:
+    """Purpur server JARs (a Paper fork) from api.purpurmc.org, checked against their MD5."""
+
+    def __init__(self, client: HttpClient) -> None:
+        """Read through ``client``."""
+        self._client = client
+
+    def versions(self) -> tuple[CatalogVersion, ...]:
+        """Return Purpur's Minecraft versions, newest first (Purpur lists releases only)."""
+        versions = _field(self._client.get_json(PURPUR_PROJECT), "versions")
+        if not isinstance(versions, list):
+            raise CatalogUnavailable("the catalog returned data in an unexpected format")
+        return tuple(
+            CatalogVersion(ServerType.PURPUR, version, True)
+            for version in reversed(versions)
+            if isinstance(version, str) and _SAFE_VERSION.match(version)
+        )
+
+    def resolve(self, version: str) -> ServerDownload:
+        """Return the latest successful build of ``version``."""
+        base = f"{PURPUR_PROJECT}/{_safe_version(version, 'Purpur')}"
+        latest = self._client.get_json(f"{base}/latest")
+        build = str(_field(latest, "build"))
+        checksum = str(_field(latest, "md5")).lower()
+        if _field(latest, "result") != "SUCCESS" or not build.isdigit() or not re.fullmatch(r"[0-9a-f]{32}", checksum):
+            raise CatalogUnavailable(f"Purpur offers no finished build for {version}")
+        return ServerDownload(
+            ServerType.PURPUR,
+            version,
+            f"purpur-{version}-{build}.jar",
+            f"{base}/{build}/download",
+            None,
+            "md5",
+            checksum,
+            None,
+        )
+
+
+class FabricCatalog:
+    """Fabric's server launcher from meta.fabricmc.net (it downloads Minecraft and the loader on first start)."""
+
+    def __init__(self, client: HttpClient) -> None:
+        """Read through ``client``."""
+        self._client = client
+
+    def versions(self) -> tuple[CatalogVersion, ...]:
+        """Return the Minecraft versions Fabric supports, newest first."""
+        entries = self._client.get_json(f"{FABRIC_META}/game")
+        if not isinstance(entries, list):
+            raise CatalogUnavailable("the catalog returned data in an unexpected format")
+        return tuple(
+            CatalogVersion(ServerType.FABRIC, entry["version"], bool(entry.get("stable")))
+            for entry in entries
+            if isinstance(entry, dict)
+            and isinstance(entry.get("version"), str)
+            and _SAFE_VERSION.match(entry["version"])
+        )
+
+    def resolve(self, version: str) -> ServerDownload:
+        """Return the launcher for ``version`` with the newest stable loader and installer."""
+        game = _safe_version(version, "Fabric")
+        loader = self._newest_stable(self._client.get_json(f"{FABRIC_META}/loader"))
+        installer = self._newest_stable(self._client.get_json(f"{FABRIC_META}/installer"))
+        return ServerDownload(
+            ServerType.FABRIC,
+            version,
+            f"fabric-server-mc.{game}-loader.{loader}-launcher.{installer}.jar",
+            f"{FABRIC_META}/loader/{game}/{loader}/{installer}/server/jar",
+            None,
+            "none",
+            "",
+            None,
+            loader_version=loader,
+        )
+
+    @staticmethod
+    def _newest_stable(entries: Any) -> str:
+        if isinstance(entries, list):
+            for entry in entries:
+                version = entry.get("version") if isinstance(entry, dict) else None
+                if entry.get("stable") and isinstance(version, str) and _SAFE_VERSION.match(version):
+                    return version
+        raise CatalogUnavailable("Fabric lists no stable loader")
+
+
+def neoforge_minecraft_version(neoforge: str) -> str | None:
+    """Return the Minecraft version a NeoForge version is for (``21.1.268`` → ``1.21.1``, ``26.3.0.119`` → ``26.3``)."""
+    numbers = neoforge.split("-")[0].split(".")
+    if not all(part.isdigit() for part in numbers) or len(numbers) < 3:
+        return None
+    major, minor = int(numbers[0]), int(numbers[1])
+    if major >= 26:  # since Minecraft 26.1 NeoForge is <year>.<drop>.<hotfix>.<build>
+        hotfix = int(numbers[2]) if len(numbers) >= 4 else 0
+        return f"{major}.{minor}" + (f".{hotfix}" if hotfix else "")
+    return f"1.{major}" + (f".{minor}" if minor else "")
+
+
+class NeoForgeCatalog:
+    """NeoForge installers from maven.neoforged.net; the installer prepares the server folder."""
+
+    def __init__(self, client: HttpClient) -> None:
+        """Read through ``client``."""
+        self._client = client
+        self._latest: dict[str, tuple[str, bool]] = {}
+
+    def versions(self) -> tuple[CatalogVersion, ...]:
+        """Return Minecraft versions with a NeoForge release, newest first (``stable``: a non-beta build exists)."""
+        text = self._client.get_text(f"{NEOFORGE_MAVEN}/maven-metadata.xml")
+        latest: dict[str, tuple[str, bool]] = {}
+        for neoforge in re.findall(r"<version>([^<]{1,64})</version>", text):
+            minecraft = neoforge_minecraft_version(neoforge)
+            if minecraft is None or not _SAFE_VERSION.match(neoforge):
+                continue
+            stable = "beta" not in neoforge and "alpha" not in neoforge
+            current = latest.get(minecraft)
+            if current is None or (stable or not current[1]):
+                latest[minecraft] = (neoforge, stable)  # the metadata lists builds oldest first
+        self._latest = latest
+        ordered = sorted(latest, key=_version_key, reverse=True)
+        return tuple(CatalogVersion(ServerType.NEOFORGE, minecraft, latest[minecraft][1]) for minecraft in ordered)
+
+    def resolve(self, version: str) -> ServerDownload:
+        """Return the newest NeoForge installer for Minecraft ``version``."""
+        if version not in self._latest:
+            self.versions()
+        found = self._latest.get(version)
+        if found is None:
+            raise CatalogUnavailable(f"NeoForge has no build for Minecraft {version}")
+        neoforge, stable = found
+        base = f"{NEOFORGE_MAVEN}/{neoforge}/neoforge-{neoforge}-installer.jar"
+        checksum = (self._client.get_text(f"{base}.sha256").strip().split() or [""])[0].lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", checksum):
+            raise CatalogUnavailable("NeoForge published no usable checksum")
+        return ServerDownload(
+            ServerType.NEOFORGE,
+            version,
+            f"neoforge-{neoforge}-installer.jar",
+            base,
+            None,
+            "sha256",
+            checksum,
+            None,
+            stable=stable,
+            installer=True,
+            loader_version=neoforge,
+        )
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) if part.isdigit() else 0 for part in version.split("."))
+
+
 class DownloadCache:
     """Keep verified JARs in ``<servers root>/.downloads``; a file is only kept when its checksum matches."""
 
@@ -224,11 +404,12 @@ class DownloadCache:
         if not is_safe_name(name) or not name.lower().endswith(".jar"):
             raise DownloadFailed(name, "the file name is not safe")
         target = self._folder / name
-        if target.is_file() and _digest(target, download.checksum_algorithm) == download.checksum:
-            return str(target)
+        if target.is_file() and download.checksum_algorithm != "none":
+            if _digest(target, download.checksum_algorithm) == download.checksum:
+                return str(target)
         self._folder.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(name + ".partial")
-        hasher = _hasher(download.checksum_algorithm)
+        hasher = None if download.checksum_algorithm == "none" else _hasher(download.checksum_algorithm)
         done = 0
         total = download.size_bytes or 0
         try:
@@ -237,13 +418,17 @@ class DownloadCache:
                     if cancelled is not None and cancelled():
                         raise DownloadCancelled(name)
                     writer.write(chunk)
-                    hasher.update(chunk)
+                    if hasher is not None:
+                        hasher.update(chunk)
                     done += len(chunk)
                     if progress is not None:
                         progress(done, total or done)
             if download.size_bytes is not None and done != download.size_bytes:
                 raise DownloadFailed(name, f"expected {download.size_bytes} bytes but received {done}")
-            if str(hasher.hexdigest()) != download.checksum:
+            if hasher is None:
+                if not zipfile.is_zipfile(partial):  # no published checksum: at least a complete JAR
+                    raise DownloadFailed(name, "the file is not a complete JAR")
+            elif str(hasher.hexdigest()) != download.checksum:
                 raise DownloadFailed(name, "the file does not match its official checksum")
             os.replace(partial, target)
         except CatalogUnavailable as error:
@@ -266,6 +451,6 @@ def _digest(path: Path, algorithm: str) -> str:
 
 def _hasher(algorithm: str):  # type: ignore[no-untyped-def]
     """Return a hash object for checking a download against the publisher's checksum (not for security)."""
-    if algorithm not in ("sha1", "sha256"):
+    if algorithm not in ("sha1", "sha256", "md5"):
         raise DownloadFailed("?", f"unsupported checksum {algorithm}")
     return hashlib.new(algorithm, usedforsecurity=False)

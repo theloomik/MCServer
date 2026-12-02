@@ -1,4 +1,4 @@
-"""Choose and download official server JARs: Vanilla from Mojang, Paper from PaperMC (M3-BE-06)."""
+"""Choose and download official server JARs: Vanilla, Paper, Purpur, Fabric and NeoForge (M3-BE-06, 2.1)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,9 @@ class ServerType(str, Enum):
 
     PAPER = "paper"
     VANILLA = "vanilla"
+    PURPUR = "purpur"
+    FABRIC = "fabric"
+    NEOFORGE = "neoforge"
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,12 +44,16 @@ class ServerDownload:
     url: str
     size_bytes: int | None
     checksum_algorithm: str
-    """``sha1`` (Mojang) or ``sha256`` (PaperMC)."""
+    """``sha1`` (Mojang), ``sha256`` (PaperMC, NeoForge), ``md5`` (Purpur) or ``none`` (Fabric publishes none)."""
     checksum: str
     java_major: int | None
     """The Java version the server needs, when the source says so."""
     stable: bool = True
     """``False`` for an experimental Paper build."""
+    installer: bool = False
+    """The file is an installer that must run in the server folder first (NeoForge)."""
+    loader_version: str | None = None
+    """The mod loader's own version (Fabric loader, NeoForge), shown next to the Minecraft version."""
 
 
 class CatalogError(RuntimeError):

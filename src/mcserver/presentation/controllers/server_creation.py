@@ -24,6 +24,17 @@ FIELDS = ("server_id", "directory", "source_jar", "memory_mb", "eula")
 
 
 @dataclass(frozen=True, slots=True)
+class ChosenJar:
+    """A downloaded server file and what it is (a file picked by hand carries no labels)."""
+
+    path: str
+    server_type: str | None = None
+    minecraft_version: str | None = None
+    installer: bool = False
+    """The file is an installer that runs in the new folder (NeoForge)."""
+
+
+@dataclass(frozen=True, slots=True)
 class CreationForm:
     """What the user entered. ``source_jar`` is the path chosen in the file dialog."""
 
@@ -33,6 +44,9 @@ class CreationForm:
     memory_mb: int = DEFAULT_MEMORY_MB
     eula_accepted: bool = False
     """The user ticked "I accept the Minecraft EULA"; required to create a server (M1-GUI-01)."""
+    server_type: str | None = None
+    minecraft_version: str | None = None
+    installer: bool = False
 
     @property
     def jar_file(self) -> str:
@@ -58,6 +72,8 @@ class CreationState:
 
     busy: bool = False
     error: UserMessage | None = None
+    installing: bool = False
+    """The server's installer runs (NeoForge); this takes a few minutes."""
 
 
 class ServerCreationController(QObject):
@@ -156,9 +172,12 @@ class ServerCreationController(QObject):
                 memory_mb=form.memory_mb,
                 source_jar=form.source_jar,
                 accept_eula=form.eula_accepted,
+                server_type=form.server_type,
+                minecraft_version=form.minecraft_version,
+                installer=form.installer,
             )
 
-        self._publish(CreationState(busy=True))
+        self._publish(CreationState(busy=True, installing=form.installer))
         self._runner.run(create, self._succeeded, self._failed)
         return True
 

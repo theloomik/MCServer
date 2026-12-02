@@ -46,7 +46,15 @@ READABLE_FORMAT_VERSIONS = frozenset({1, 2})
 
 _TOP_LEVEL_FIELDS = frozenset({"format_version", "servers"})
 _SERVER_FIELDS = ("server_id", "directory", "jar_file", "memory_mb")
-_OPTIONAL_FIELDS_V2 = ("display_name", "jvm_arguments", "java_path", "server_type", "minecraft_version")
+_OPTIONAL_FIELDS_V2 = (
+    "display_name",
+    "jvm_arguments",
+    "java_path",
+    "server_type",
+    "minecraft_version",
+    "launch_arguments_file",
+)
+"""``launch_arguments_file`` (2.1, ADR 0011) is written only when set, so other servers stay readable by 2.0."""
 
 
 class ServerConfigurationFileError(ServerConfigurationStorageError):
@@ -217,6 +225,7 @@ class JsonServerConfigurationRepository:
                 java_path=entry.get("java_path"),
                 server_type=entry.get("server_type"),
                 minecraft_version=entry.get("minecraft_version"),
+                launch_arguments_file=entry.get("launch_arguments_file"),
             )
         except InvalidServerConfiguration as error:
             raise self._corrupt(f"servers[{index}]: {error}") from error
@@ -228,20 +237,7 @@ class JsonServerConfigurationRepository:
         """Atomically replace the file with ``configurations``."""
         payload = {
             "format_version": FORMAT_VERSION,
-            "servers": [
-                {
-                    "server_id": configuration.server_id,
-                    "directory": configuration.directory,
-                    "jar_file": configuration.jar_file,
-                    "memory_mb": configuration.memory_mb,
-                    "display_name": configuration.display_name,
-                    "jvm_arguments": list(configuration.jvm_arguments),
-                    "java_path": configuration.java_path,
-                    "server_type": configuration.server_type,
-                    "minecraft_version": configuration.minecraft_version,
-                }
-                for configuration in configurations.values()
-            ],
+            "servers": [_entry(configuration) for configuration in configurations.values()],
         }
         text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         temporary: Path | None = None
@@ -264,6 +260,23 @@ class JsonServerConfigurationRepository:
                     temporary.unlink(missing_ok=True)
 
 
+def _entry(configuration: ServerConfiguration) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "server_id": configuration.server_id,
+        "directory": configuration.directory,
+        "jar_file": configuration.jar_file,
+        "memory_mb": configuration.memory_mb,
+        "display_name": configuration.display_name,
+        "jvm_arguments": list(configuration.jvm_arguments),
+        "java_path": configuration.java_path,
+        "server_type": configuration.server_type,
+        "minecraft_version": configuration.minecraft_version,
+    }
+    if configuration.launch_arguments_file is not None:
+        entry["launch_arguments_file"] = configuration.launch_arguments_file
+    return entry
+
+
 class StoredServerLaunchSettings:
     """Derive launch settings for the process runner from stored configurations."""
 
@@ -278,6 +291,11 @@ class StoredServerLaunchSettings:
         directory = (self._servers_directory / configuration.directory).resolve()
         if directory.parent != self._servers_directory:
             raise ServerConfigurationError(f"Server '{server_id}' directory resolves outside the managed root.")
+        arguments_file: Path | None = None
+        if configuration.launch_arguments_file is not None:
+            arguments_file = (directory / configuration.launch_arguments_file).resolve()
+            if directory not in arguments_file.parents:
+                raise ServerConfigurationError(f"Server '{server_id}' arguments file resolves outside its folder.")
         return ServerLaunchSettings(
             server_id=configuration.server_id,
             server_jar_path=directory / configuration.jar_file,
@@ -285,4 +303,6 @@ class StoredServerLaunchSettings:
             memory_megabytes=configuration.memory_mb,
             jvm_arguments=configuration.jvm_arguments,
             java_path=configuration.java_path,
+            arguments_file=arguments_file,
+            minecraft_version=configuration.minecraft_version,
         )

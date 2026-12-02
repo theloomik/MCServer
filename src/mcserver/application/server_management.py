@@ -115,10 +115,24 @@ class ServerManagement:
         """Return the configuration of ``server_id``."""
         return self._repository.get(server_id)
 
-    def create_server(self, *, server_id: str, directory: str, jar_file: str, memory_mb: int) -> ServerConfiguration:
+    def create_server(
+        self,
+        *,
+        server_id: str,
+        directory: str,
+        jar_file: str,
+        memory_mb: int,
+        server_type: str | None = None,
+        minecraft_version: str | None = None,
+    ) -> ServerConfiguration:
         """Store a new server configuration and return it; never overwrites an existing one."""
         configuration = ServerConfiguration(
-            server_id=server_id, directory=directory, jar_file=jar_file, memory_mb=memory_mb
+            server_id=server_id,
+            directory=directory,
+            jar_file=jar_file,
+            memory_mb=memory_mb,
+            server_type=server_type,
+            minecraft_version=minecraft_version,
         )
         self._repository.add(configuration)
         return configuration
@@ -135,6 +149,7 @@ class ServerManagement:
         java_path: str | None | _Unset = UNSET,
         server_type: str | None | _Unset = UNSET,
         minecraft_version: str | None | _Unset = UNSET,
+        launch_arguments_file: str | None | _Unset = UNSET,
     ) -> ServerConfiguration:
         """Change the given settings of an existing server and return the stored result (M2-BE-02).
 
@@ -161,6 +176,7 @@ class ServerManagement:
             ("java_path", java_path),
             ("server_type", server_type),
             ("minecraft_version", minecraft_version),
+            ("launch_arguments_file", launch_arguments_file),
         ):
             if optional is not UNSET:
                 changes[name] = optional

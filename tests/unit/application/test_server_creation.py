@@ -16,6 +16,7 @@ from mcserver.application.errors import (
     ServerProvisioningError,
 )
 from mcserver.application.server_creation import ServerCreation
+from mcserver.application.server_installers import ServerInstallFailed
 from mcserver.application.server_management import ServerManagement
 from mcserver.application.server_provisioning import ProvisionedServer, ServerProvisioning
 from mcserver.domain.errors import InvalidServerConfiguration
@@ -335,3 +336,71 @@ def test_unreadable_storage_during_rollback_is_reported() -> None:
     with pytest.raises(ServerCreationRollbackFailed) as error:
         create(workflow(repository, filesystem))
     assert isinstance(error.value.rollback_error, BrokenStorage)
+
+
+# --- installers (NeoForge, 2.1) ---------------------------------------------------------------
+
+ARGS = "libraries/net/neoforged/neoforge/26.3.0.119/win_args.txt"
+
+
+class FakeInstaller:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[tuple[str, str, str | None]] = []
+
+    def install(self, directory: str, installer_jar: str, minecraft_version: str | None, cancel: object = None) -> str:
+        self.calls.append((directory, installer_jar, minecraft_version))
+        if self.fail:
+            raise ServerInstallFailed("the installer stopped with code 1")
+        return ARGS
+
+
+def installing(repository: InMemoryRepository, installer: FakeInstaller) -> ServerCreation:
+    return ServerCreation(
+        ServerManagement(repository, NoLegacySource()),
+        ServerProvisioning(repository, FakeFilesystem()),
+        {"neoforge": installer},
+    )
+
+
+def create_neoforge(creation: ServerCreation) -> ProvisionedServer:
+    return creation.create_server(
+        server_id="mods",
+        directory="mods",
+        jar_file="neoforge-26.3.0.119-installer.jar",
+        memory_mb=4096,
+        source_jar=SOURCE,
+        server_type="neoforge",
+        minecraft_version="26.3",
+        installer=True,
+    )
+
+
+def test_an_installer_runs_after_provisioning_and_its_start_file_is_stored() -> None:
+    repository, installer = InMemoryRepository(), FakeInstaller()
+    result = create_neoforge(installing(repository, installer))
+    assert installer.calls == [("mods", "neoforge-26.3.0.119-installer.jar", "26.3")]
+    stored = repository.get("mods")
+    assert stored.launch_arguments_file == ARGS and result.configuration == stored
+    assert (stored.server_type, stored.minecraft_version) == ("neoforge", "26.3")
+
+
+def test_a_failed_install_removes_the_record_and_keeps_the_files() -> None:
+    repository = InMemoryRepository()
+    with pytest.raises(ServerInstallFailed):
+        create_neoforge(installing(repository, FakeInstaller(fail=True)))
+    assert repository.list_all() == ()
+
+
+def test_labels_are_stored_for_plain_downloads_too() -> None:
+    repository = InMemoryRepository()
+    workflow(repository, FakeFilesystem()).create_server(
+        server_id="p",
+        directory="p",
+        jar_file="purpur-26.3-2661.jar",
+        memory_mb=2048,
+        source_jar=SOURCE,
+        server_type="purpur",
+        minecraft_version="26.3",
+    )
+    assert (repository.get("p").server_type, repository.get("p").launch_arguments_file) == ("purpur", None)
