@@ -12,8 +12,10 @@ from PySide6.QtCore import QObject, Signal
 from mcserver.application.errors import ServerConfigurationStorageError
 from mcserver.application.server_creation import ServerCreation
 from mcserver.application.server_management import ServerManagement
+from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ProvisionedServer
 from mcserver.domain.server_configuration import MAX_MEMORY_MB, MIN_MEMORY_MB, is_safe_name
+from mcserver.domain.server_presets import template
 from mcserver.presentation.errors import UserMessage, describe_error
 from mcserver.presentation.workers import BackgroundRunner
 
@@ -47,6 +49,8 @@ class CreationForm:
     server_type: str | None = None
     minecraft_version: str | None = None
     installer: bool = False
+    template: str = "default"
+    """A ``server_presets`` template: ``server.properties`` values written after creation."""
 
     @property
     def jar_file(self) -> str:
@@ -94,9 +98,14 @@ class ServerCreationController(QObject):
         management: ServerManagement,
         runner: BackgroundRunner,
         parent: QObject | None = None,
+        properties: ServerPropertiesService | None = None,
     ) -> None:
-        """Create servers through ``server_creation``; read existing ones through ``management``."""
+        """Create servers through ``server_creation``; read existing ones through ``management``.
+
+        ``properties`` writes a template's ``server.properties`` values after creation.
+        """
         super().__init__(parent)
+        self._properties = properties
         self._server_creation = server_creation
         self._management = management
         self._runner = runner
@@ -164,8 +173,11 @@ class ServerCreationController(QObject):
             return False
         creation = self._server_creation
 
+        properties = self._properties
+        chosen = template(form.template)
+
         def create() -> ProvisionedServer:
-            return creation.create_server(
+            result = creation.create_server(
                 server_id=form.server_id,
                 directory=form.directory,
                 jar_file=form.jar_file,
@@ -176,6 +188,12 @@ class ServerCreationController(QObject):
                 minecraft_version=form.minecraft_version,
                 installer=form.installer,
             )
+            if properties is not None and chosen.properties:
+                try:
+                    properties.save(result.configuration.server_id, chosen.properties)
+                except Exception:  # the server exists; a template that cannot be written is not fatal
+                    _logger.warning("Could not apply the %s template.", chosen.key, exc_info=True)
+            return result
 
         self._publish(CreationState(busy=True, installing=form.installer))
         self._runner.run(create, self._succeeded, self._failed)

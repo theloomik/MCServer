@@ -41,6 +41,7 @@ from mcserver.presentation.controllers.console import ConsoleController
 from mcserver.presentation.controllers.files import FilesController
 from mcserver.presentation.controllers.first_run import Ending, FirstRunController
 from mcserver.presentation.controllers.jar_catalog import JarCatalogController
+from mcserver.presentation.controllers.jar_updates import JarUpdatesController, UpdateState
 from mcserver.presentation.controllers.network import NetworkController
 from mcserver.presentation.controllers.players import PlayersController
 from mcserver.presentation.controllers.properties import PropertiesController
@@ -208,7 +209,7 @@ class MainWindow(QMainWindow):
         self.console_controller = ConsoleController(self.output_bridge, parent=self)
         # Creation needs no Java: it is available without Java as well.
         self.creation_controller = ServerCreationController(
-            services.server_creation, services.management, self.background, self
+            services.server_creation, services.management, self.background, self, properties=services.properties
         )
         self.management_controller = ManagementController(services, self.background, self)
         self.properties_controller = PropertiesController(services.properties, self)
@@ -219,6 +220,7 @@ class MainWindow(QMainWindow):
         self.network_controller = NetworkController(services.public_access, self.background, self)
         self.tasks_controller = TasksController(services.tasks, self.background, self)
         self.files_controller = FilesController(services.text_files, self.background, self)
+        self.updates_controller = JarUpdatesController(services.jar_updates, self.background, self)
         self.players_controller = PlayersController(services.players, services.player_sessions, self.background, self)
         self.jar_catalog_controller = (
             JarCatalogController(services.jar_catalog, self.background, self) if services.jar_catalog else None
@@ -450,6 +452,11 @@ class MainWindow(QMainWindow):
             self.tasks_view.add_requested.connect(self.request_add_task)
             self.tasks_view.remove_requested.connect(self.request_remove_task)
             self.tasks_view.toggle_requested.connect(tasks.set_enabled)
+        updates = self.updates_controller
+        updates.state_changed.connect(self._show_update)
+        updates.finished.connect(self.notify)
+        updates.updated.connect(lambda configuration: self._on_servers_changed(configuration.server_id))
+        self.dashboard_view.update_requested.connect(self.request_jar_update)
         files = self.files_controller
         if self.files_view is not None:
             files.state_changed.connect(self.files_view.show_state)
@@ -494,6 +501,7 @@ class MainWindow(QMainWindow):
         self.players_controller.show_server(selected_id)
         self.tasks_controller.show_server(selected_id)
         self.files_controller.show_server(selected_id)
+        self.updates_controller.show_server(state.selected.configuration if state.selected else None)
         self.files_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.players_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.sample_metrics()
@@ -666,6 +674,35 @@ class MainWindow(QMainWindow):
         current = self.backups_controller.state.location or str(Path.home())
         folder = QFileDialog.getExistingDirectory(self, self._messages.text("backups.location.title"), current)
         return folder or None
+
+    def _show_update(self, state: UpdateState) -> None:
+        update = state.update
+        if update is None:
+            self.dashboard_view.show_update(None, False)
+            return
+        key = "updates.working" if state.busy else "updates.available"
+        text = self._messages.text(key, current=update.current_file, new=update.download.file_name)
+        stopped = self.dashboard_controller.active_server_id != update.server_id
+        self.dashboard_view.show_update(text, stopped and not state.busy)
+
+    def request_jar_update(self) -> None:
+        """Ask, then back up the server and switch it to the newer build."""
+        update = self.updates_controller.state.update
+        if update is None:
+            return
+        if self.dashboard_controller.active_server_id == update.server_id:
+            self.notify(UserMessage("updates.stop_first"), "notice")
+            return
+        text = self._messages.text
+        answer = ask(
+            self,
+            text("updates.confirm.title"),
+            text("updates.confirm.text", current=update.current_file, new=update.download.file_name),
+            [Choice("cancel", text("dialog.cancel")), Choice("update", text("updates.update"), "primary")],
+            default="update",
+        )
+        if answer == "update":
+            self.updates_controller.apply()
 
     def request_open_config(self, name: str) -> None:
         """Open another config file, after asking whether to drop unsaved changes."""
@@ -956,6 +993,7 @@ class MainWindow(QMainWindow):
             or self.players_controller.busy
             or self.tasks_controller.busy
             or self.files_controller.busy
+            or self.updates_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
             or self.page_host.pages
             or self.content_host.pages
@@ -1247,6 +1285,7 @@ class MainWindow(QMainWindow):
             or self.players_controller.busy
             or self.tasks_controller.busy
             or self.files_controller.busy
+            or self.updates_controller.busy
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
         ):
             event.ignore()

@@ -74,6 +74,7 @@ def build_services(root: Path, java_resolver: JavaRuntimeProvider | None = None)
         player_sessions=runtime.player_sessions,
         tasks=runtime.tasks,
         text_files=runtime.text_files,
+        jar_updates=runtime.jar_updates,
     )
     # A restore cut off by a crash is repaired before anything else touches the server folders.
     runtime.backups.recover_interrupted_restores()

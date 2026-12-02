@@ -127,6 +127,7 @@ class ServerDashboardView(QWidget):
     open_logs_requested = Signal(object)  # Path
     copy_address_requested = Signal(str)
     new_server_requested = Signal()
+    update_requested = Signal()
     import_requested = Signal()
 
     def __init__(self, messages: Messages, servers_root: Path, console_available: bool) -> None:
@@ -213,6 +214,10 @@ class ServerDashboardView(QWidget):
         hint_layout.addWidget(self.hint_icon, 0, Qt.AlignmentFlag.AlignTop)
         hint_layout.addWidget(self.hint_label, 1)
         layout.addWidget(self.hint_row)
+
+        self.update_banner = Banner(self._messages.text("updates.update"))
+        self.update_banner.action.clicked.connect(self.update_requested)
+        layout.addWidget(self.update_banner)
 
         self.banner_row = Banner(self._messages.text("dashboard.details"))
         self.banner = self.banner_row.text
@@ -369,6 +374,14 @@ class ServerDashboardView(QWidget):
     def set_metrics_available(self, available: bool) -> None:
         """Show the stat tiles (only when metrics can be read at all)."""
         self.metrics_card.setVisible(available)
+
+    def show_update(self, text: str | None, can_update: bool) -> None:
+        """Show that a newer server build exists (``None`` hides the notice)."""
+        if text is None:
+            self.update_banner.clear()
+            return
+        self.update_banner.show_message(text, "info", True)
+        self.update_banner.action.setEnabled(can_update)
 
     def show_address(self, address: ServerAddress | None) -> None:
         """Show where LAN players connect (``None`` when it is not known)."""

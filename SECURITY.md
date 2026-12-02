@@ -12,9 +12,11 @@ Only the latest release gets security fixes.
 ## What MCServer does on your PC
 
 - **Runs the server JAR you choose** with your user's rights (no administrator rights). Only use
-  JAR files from sources you trust. Server files MCServer downloads come only from PaperMC's and
-  Mojang's official APIs and download servers, and are checked against their published checksums
-  before use.
+  JAR files from sources you trust. Server files MCServer downloads come only from the official APIs of PaperMC, Mojang, Purpur,
+  Fabric and NeoForge, and are checked against the checksum the publisher states (Fabric publishes
+  none: its launcher is checked to be a complete JAR). A NeoForge installer downloads its libraries
+  itself, as it does when run by hand. For Paper and Purpur servers MCServer asks the same APIs once
+  per session whether a newer build exists.
 - **Network:** besides those downloads, MCServer contacts nothing on the internet unless you ask it
   to on the **Network** tab. It sends no analytics or telemetry. The "Players connect to" address is
   read from this PC; nothing is sent to find it.
