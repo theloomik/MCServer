@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Network tab: play with friends over the internet** — open the server port on your router in one
+  click (UPnP), see the address friends type, check from the internet whether the server can be
+  reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind
+  a provider's shared address. MCServer closes the port again when it exits.
+
 ## 2.0.0 — 2026-11-28
 
 MCServer 2.0 is a complete rewrite: a new interface, a new core and a proper Windows installer.
