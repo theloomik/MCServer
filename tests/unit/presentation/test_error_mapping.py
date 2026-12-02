@@ -73,6 +73,8 @@ EXPECTED: dict[str, str] = {
     # application/public_access.py
     "mcserver.application.public_access.InternetCheckUnavailable": "errors.internet_check_unavailable",
     "mcserver.application.public_access.PortMappingError": "errors.port_mapping_failed",
+    # application/server_installers.py
+    "mcserver.application.server_installers.ServerInstallFailed": "errors.install_failed",
     # application/server_text_files.py
     "mcserver.application.server_text_files.ConfigChangedOnDisk": "errors.config_changed",
     "mcserver.application.server_text_files.UnsupportedTextFile": "errors.text_file",

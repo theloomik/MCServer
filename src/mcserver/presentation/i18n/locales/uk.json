@@ -712,5 +712,16 @@
   "files.discard.text": "У файлі конфігурації, який ви редагуєте, є незбережені зміни.",
   "files.discard.ok": "Відкинути",
   "errors.config_changed": "{name} змінила інша програма після того, як ви його відкрили. Відкрийте файл ще раз, щоб побачити нову версію; ваш текст не збережено.",
-  "errors.text_file": "{name} не можна відкрити тут: {reason}."
+  "errors.text_file": "{name} не можна відкрити тут: {reason}.",
+  "catalog.type.purpur": "Purpur (Paper з додатковими опціями)",
+  "catalog.type.fabric": "Fabric (моди)",
+  "catalog.type.neoforge": "NeoForge (моди)",
+  "catalog.about.paper": "Paper: швидкий, підтримує плагіни Bukkit/Spigot/Paper.",
+  "catalog.about.vanilla": "Vanilla: сервер від Mojang, без плагінів і модів.",
+  "catalog.about.purpur": "Purpur: Paper з більшою кількістю налаштувань; працює з тими самими плагінами. Перевіряється за MD5 від Purpur.",
+  "catalog.about.fabric": "Fabric: для модів Fabric (кладіть їх у теку mods). Лаунчер завантажить Minecraft і Fabric під час першого запуску. Fabric не публікує контрольних сум, тож MCServer перевіряє, що файл — цілий JAR.",
+  "catalog.about.neoforge": "NeoForge: для модів NeoForge. Це інсталятор: після створення сервера MCServer запустить його в новій теці (він завантажить бібліотеки, кілька хвилин).",
+  "catalog.loader": "Версія завантажувача: {version}",
+  "create.installing": "Встановлення сервера (завантажуються бібліотеки; це може тривати кілька хвилин)…",
+  "errors.install_failed": "Не вдалося встановити сервер: {reason}. Його вивід — у .mcserver/install.log у теці сервера."
 }

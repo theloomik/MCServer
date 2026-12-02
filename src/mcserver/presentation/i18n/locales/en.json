@@ -706,5 +706,16 @@
   "files.discard.text": "The config file you are editing has changes that are not saved.",
   "files.discard.ok": "Discard",
   "errors.config_changed": "{name} was changed by another program after you opened it. Open it again to see the new version; your text was not saved.",
-  "errors.text_file": "{name} cannot be opened here: {reason}."
+  "errors.text_file": "{name} cannot be opened here: {reason}.",
+  "catalog.type.purpur": "Purpur (Paper with extra options)",
+  "catalog.type.fabric": "Fabric (mods)",
+  "catalog.type.neoforge": "NeoForge (mods)",
+  "catalog.about.paper": "Paper: fast, runs Bukkit/Spigot/Paper plugins.",
+  "catalog.about.vanilla": "Vanilla: Mojang's own server, no plugins or mods.",
+  "catalog.about.purpur": "Purpur: Paper with more settings; runs the same plugins. Checked against Purpur's MD5.",
+  "catalog.about.fabric": "Fabric: for Fabric mods (put them into the mods folder). The launcher downloads Minecraft and Fabric on the first start. Fabric publishes no checksum, so MCServer checks that the file is a complete JAR.",
+  "catalog.about.neoforge": "NeoForge: for NeoForge mods. This is an installer: after you create the server, MCServer runs it in the new folder (it downloads libraries, a few minutes).",
+  "catalog.loader": "Loader version: {version}",
+  "create.installing": "Installing the server (it downloads libraries; this can take a few minutes)…",
+  "errors.install_failed": "The server could not be installed: {reason}. Its output is in .mcserver/install.log in the server folder."
 }

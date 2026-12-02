@@ -15,13 +15,19 @@ from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLine
 
 from mcserver.domain.server_configuration import MAX_MEMORY_MB, MIN_MEMORY_MB, ServerConfiguration
 from mcserver.presentation import icons, theme
-from mcserver.presentation.controllers.server_creation import CreationForm, CreationState, ServerCreationController
+from mcserver.presentation.controllers.server_creation import (
+    ChosenJar,
+    CreationForm,
+    CreationState,
+    ServerCreationController,
+)
 from mcserver.presentation.dialogs.form import FormDialog, primary_button, secondary_button
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.memory_slider import MemorySlider
 from mcserver.presentation.views.widgets import WrapRow, button, repolish
 
 JarPicker = Callable[[QWidget], str | None]
+JarDownloader = Callable[[QWidget], ChosenJar | None]
 
 
 def pick_jar_with_system_dialog(messages: Messages) -> JarPicker:
@@ -52,7 +58,7 @@ class CreateServerDialog(FormDialog):
         parent: QWidget | None = None,
         *,
         pick_jar: JarPicker | None = None,
-        download_jar: JarPicker | None = None,
+        download_jar: JarDownloader | None = None,
         system_memory_mb: int | None = None,
     ) -> None:
         """Build the form; ``pick_jar`` replaces the native file dialog in tests."""
@@ -63,6 +69,7 @@ class CreateServerDialog(FormDialog):
         self._pick_jar = pick_jar or pick_jar_with_system_dialog(messages)
         self._download_jar = download_jar
         self._source_jar = ""
+        self._chosen: ChosenJar | None = None
         self._directory_follows_id = True
         self._attempted = False
         self.created_server_id: str | None = None
@@ -255,6 +262,9 @@ class CreateServerDialog(FormDialog):
             source_jar=self._source_jar,
             memory_mb=self.memory_mb,
             eula_accepted=self.eula_check.isChecked(),
+            server_type=self._chosen.server_type if self._chosen else None,
+            minecraft_version=self._chosen.minecraft_version if self._chosen else None,
+            installer=self._chosen.installer if self._chosen else False,
         )
 
     def _on_server_id_edited(self, value: str) -> None:
@@ -268,14 +278,17 @@ class CreateServerDialog(FormDialog):
 
     def _on_download(self) -> None:
         if self._download_jar is not None:
-            self._use_jar(self._download_jar(self))
+            chosen = self._download_jar(self)
+            if chosen is not None:
+                self._use_jar(chosen.path, chosen)
 
     def _on_browse(self) -> None:
         self._use_jar(self._pick_jar(self))
 
-    def _use_jar(self, path: str | None) -> None:
+    def _use_jar(self, path: str | None, chosen: ChosenJar | None = None) -> None:
         if not path:
             return
+        self._chosen = chosen
         self._source_jar = path
         self.jar_edit.setText(PurePath(path).name)
         self.jar_edit.setToolTip(path)
@@ -338,6 +351,7 @@ class CreateServerDialog(FormDialog):
             widget.setEnabled(not busy)
         self.progress.setVisible(busy)
         self.progress_label.setVisible(busy)
+        self.progress_label.setText(self._messages.text("create.installing" if state.installing else "create.progress"))
         self.create_button.setText(self._messages.text("create.submitting" if busy else "create.submit"))
         if state.error is not None:
             self.error_banner.setText(self._messages.text(state.error.key, **state.error.params))

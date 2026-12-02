@@ -44,7 +44,7 @@ from mcserver.presentation.controllers.jar_catalog import JarCatalogController
 from mcserver.presentation.controllers.network import NetworkController
 from mcserver.presentation.controllers.players import PlayersController
 from mcserver.presentation.controllers.properties import PropertiesController
-from mcserver.presentation.controllers.server_creation import ServerCreationController
+from mcserver.presentation.controllers.server_creation import ChosenJar, ServerCreationController
 from mcserver.presentation.controllers.server_dashboard import ServerDashboardController
 from mcserver.presentation.controllers.server_list import ServerListController, ServerListState
 from mcserver.presentation.controllers.server_management import ManagementController
@@ -527,16 +527,20 @@ class MainWindow(QMainWindow):
             controller, messages, parent, download_jar=download, system_memory_mb=self._services.system_memory_mb
         )
 
-    def download_server_jar(self, parent: QWidget) -> str | None:
-        """Let the user pick and download an official server JAR; return the verified file (M3-GUI-06)."""
+    def download_server_jar(self, parent: QWidget) -> ChosenJar | None:
+        """Let the user pick and download an official server file; return it with its type and version."""
         controller = self.jar_catalog_controller
         if controller is None:
             return None
         dialog = DownloadJarDialog(controller, self._messages, parent)
         self.run_page(dialog, compact=False)
-        path = dialog.path
+        path, download = dialog.path, dialog.download
         dialog.deleteLater()
-        return path
+        if path is None:
+            return None
+        if download is None:
+            return ChosenJar(path)
+        return ChosenJar(path, download.server_type.value, download.version, download.installer)
 
     def _on_create_dialog_finished(self, _result: int) -> None:
         dialog, self.create_dialog = self.create_dialog, None

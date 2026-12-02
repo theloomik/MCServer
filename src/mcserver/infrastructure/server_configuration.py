@@ -17,7 +17,7 @@ from mcserver.application.ports import (
     ServerOutputSink,
     StartOptions,
 )
-from mcserver.domain.java_requirements import required_java_major
+from mcserver.domain.java_requirements import parse_minecraft_version, required_java_major
 from mcserver.domain.server_configuration import is_safe_name
 from mcserver.infrastructure.jar_version import read_jar_version
 from mcserver.infrastructure.process_runner import MinecraftProcessConfig, SubprocessServerRunner
@@ -41,6 +41,10 @@ class ServerLaunchSettings:
     jvm_arguments: tuple[str, ...] = ()
     java_path: str | None = None
     """A per-server Java executable that overrides detection (ADR 0007)."""
+    arguments_file: Path | None = None
+    """Start with ``java @<file>`` instead of ``-jar`` (NeoForge, ADR 0011)."""
+    minecraft_version: str | None = None
+    """The configured Minecraft version, used when the JAR does not tell its own."""
 
 
 class LaunchSettingsSource(Protocol):
@@ -191,6 +195,7 @@ class ConfiguredServerRunnerFactory:
             server_jar_path=settings.server_jar_path,
             working_directory=settings.working_directory,
             server_arguments=("nogui",),
+            arguments_file=settings.arguments_file,
         )
         runner = SubprocessServerRunner(
             config, output_sink=self._output_sink, process_guard=self._process_guard_factory()
@@ -203,14 +208,20 @@ class ConfiguredServerRunnerFactory:
         if isinstance(self._java, str):
             return self._java, ()
         jar = read_jar_version(settings.server_jar_path)
-        required = jar.declared_java_major or required_java_major(jar.version)
+        version = jar.version
+        if version is None and settings.minecraft_version:
+            version = parse_minecraft_version(settings.minecraft_version)  # Fabric launcher, NeoForge
+        required = jar.declared_java_major or required_java_major(version)
         java = self._java.inspect(settings.java_path) if settings.java_path else self._java.find(required)
         warnings: list[LaunchWarning] = []
         if required is None:
             warnings.append(
                 LaunchWarning(
                     "java_requirement_unknown",
-                    {"version": jar.version_text or "?", "java_major": java.major_version},
+                    {
+                        "version": jar.version_text or settings.minecraft_version or "?",
+                        "java_major": java.major_version,
+                    },
                 )
             )
         elif java.major_version < required:
