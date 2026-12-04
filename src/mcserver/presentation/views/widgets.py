@@ -5,12 +5,15 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QResizeEvent
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QBoxLayout,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QProgressBar,
     QPushButton,
+    QTableWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -18,12 +21,18 @@ from PySide6.QtWidgets import (
 from mcserver.presentation import icons, theme
 
 BUTTON_KINDS = ("primary", "secondary", "ghost", "danger")
-_ICON_COLORS = {
-    "primary": theme.TEXT_ON_ACCENT,
-    "secondary": theme.TEXT,
-    "ghost": theme.TEXT_SECONDARY,
-    "danger": theme.DANGER_TEXT,
+_ICON_COLOR_TOKENS = {
+    "primary": "TEXT_ON_ACCENT",
+    "secondary": "TEXT",
+    "ghost": "TEXT_SECONDARY",
+    "danger": "DANGER_TEXT",
 }
+"""Theme colour names, read when an icon is drawn so a window built after a theme change gets its colours."""
+
+
+def icon_color(kind: str) -> str:
+    """Return the current theme's icon colour for a button of ``kind``."""
+    return str(getattr(theme, _ICON_COLOR_TOKENS.get(kind, "TEXT_SECONDARY")))
 
 
 def repolish(widget: QWidget) -> None:
@@ -38,7 +47,7 @@ def set_icon(button: QPushButton, name: str | None, kind: str = "secondary") -> 
     if name is None:
         button.setIcon(QIcon())
         return
-    button.setIcon(icons.icon(name, _ICON_COLORS.get(kind, theme.TEXT_SECONDARY)))
+    button.setIcon(icons.icon(name, icon_color(kind)))
     button.setIconSize(QSize(16, 16))
 
 
@@ -110,6 +119,30 @@ def breakable(text: str) -> str:
     and would otherwise make the whole dialog wider than its card.
     """
     return text.replace(BACKSLASH, BACKSLASH + ZERO_WIDTH_SPACE).replace("/", "/" + ZERO_WIDTH_SPACE)
+
+
+TABLE_ROW_HEIGHT = 34
+
+
+def data_table(columns: int, headers: list[str], accessible_name: str) -> QTableWidget:
+    """Return a read-only, single-selection table in the app's list style."""
+    table = QTableWidget(0, columns)
+    table.setAccessibleName(accessible_name)
+    table.setHorizontalHeaderLabels([header.upper() for header in headers])
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.verticalHeader().hide()
+    table.setShowGrid(False)
+    table.setFrameShape(QFrame.Shape.NoFrame)
+    table.verticalHeader().setDefaultSectionSize(TABLE_ROW_HEIGHT)
+    header = table.horizontalHeader()
+    header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    for column in range(columns - 1):
+        header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+    header.setSectionResizeMode(columns - 1, QHeaderView.ResizeMode.Stretch)
+    table.setMinimumHeight(TABLE_ROW_HEIGHT * 3 + 30)
+    return table
 
 
 class Banner(QFrame):

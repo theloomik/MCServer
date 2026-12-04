@@ -6,7 +6,8 @@ from installing it to fixing common problems.
 **Contents:** [Install](#install) · [First launch](#first-launch) · [Java](#java) ·
 [Create a server](#create-a-server) · [Import a server](#import-an-existing-server) ·
 [Start, stop, restart](#start-stop-and-restart) · [Console](#console) ·
-[Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) ·
+[Players](#players) · [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) · [Schedule](#schedule) · [Files](#files) ·
+[Play with friends](#play-with-friends-over-the-internet) ·
 [App settings](#app-settings) · [Where files are](#where-your-files-are) ·
 [Troubleshooting](#troubleshooting)
 
@@ -57,9 +58,10 @@ Press **New server** (or Ctrl+N).
 
 1. **Name** — shown in the server list.
 2. **Server software** — either:
-   - **Download Paper or Vanilla…** — pick the type and Minecraft version. Paper is faster and
-     runs plugins; Vanilla is the unmodified game. Files come only from PaperMC and Mojang and are
-     checked against their published checksums. **Show test versions** lists snapshots and
+   - **Download a server…** — pick the type (Paper, Purpur, Vanilla, Fabric or NeoForge, see
+     below) and Minecraft version. Paper is faster and runs plugins; Vanilla is the unmodified game.
+     Files come only from each project's official site and are checked against their published
+     checksums where the project publishes one. **Show test versions** lists snapshots and
      pre-releases.
    - **Use a JAR file…** — a server JAR you already have. Only run JAR files from sources you trust.
 3. **Memory** — how much RAM the server gets, in whole gigabytes. The slider only goes as high as
@@ -69,6 +71,21 @@ Press **New server** (or Ctrl+N).
 5. **Advanced** (optional) — the folder name, if you want it different from the name.
 
 Press **Create server**. MCServer creates the folder and copies the JAR; then press **Start**.
+
+**Server types.** *Download…* offers:
+
+- **Paper** — fast, runs Bukkit/Spigot/Paper plugins (the usual choice).
+- **Vanilla** — Mojang's own server.
+- **Purpur** — Paper with more settings; same plugins.
+- **Fabric** — for Fabric mods (put them into `mods`). The small launcher downloads Minecraft and
+  Fabric on the first start.
+- **NeoForge** — for NeoForge mods. The download is an installer: after you press *Create*, MCServer
+  runs it in the new folder (it downloads libraries; a few minutes). Its output is kept in
+  `.mcserver/install.log`.
+
+**Start from** — *Survival with friends* (whitelist on, up to 10 players), *Creative building* or
+*Weak PC* (short view and simulation distance) set useful `server.properties` values and a memory
+suggestion; *Minecraft's defaults* changes nothing.
 
 ## Import an existing server
 
@@ -116,6 +133,28 @@ The console on the **Overview** tab shows the server's output live.
   `op YourName`. ↑ and ↓ go through earlier commands. Ctrl+K jumps to the command line.
 - **All lines / Warnings and errors** filters the output.
 - **Save…** saves the output to a file; **Clear** empties the view (not the server's log files).
+- **Find** (the magnifier, or Ctrl+F) — highlights every match; Enter and Shift+Enter move between
+  them.
+- While you type a command, MCServer suggests common commands, with the names of online players
+  filled in (for example `kick Steve`). Online players' names are highlighted in new lines.
+
+## Players
+
+The **Players** tab shows who is online, who may join, and who played how long.
+
+<img src="images/players.png" width="760" alt="The Players tab: online now, whitelist, operators and bans">
+
+- **Online now** — while the server runs: select a player to **Kick…**, **Ban…** (with an optional
+  reason) or **Make operator**.
+- **Who may join** — **Only players on the whitelist can join** turns the whitelist on or off. The
+  **Whitelist**, **Operators** and **Banned** lists can be changed at any time: while the server runs,
+  changes are sent to it as commands and apply at once; while it is stopped, MCServer edits its
+  `whitelist.json`, `ops.json` and `banned-players.json`. For an online-mode server, adding a player
+  while it is stopped asks Mojang (api.mojang.com) for the player's account ID; in offline mode the
+  ID is worked out on your PC.
+- **Statistics** — play time, visits and last seen per player, and the most players online at once
+  on each of the last 14 days. MCServer counts from the join and leave lines in the console, starting
+  with version 2.1; a plugin that changes those lines hides the players it changes.
 
 ## Server settings
 
@@ -127,6 +166,16 @@ its name or its technical key. Rare settings are under **Show more**.
 
 Press **Save**. Changes apply the next time the server starts; MCServer reminds you to restart
 a running server. Values that are not valid are marked and nothing is saved until you fix them.
+
+**Performance.** In **Edit… → Advanced**, *Use optimised Java settings* adds Aikar's widely used
+garbage-collector options (fewer lag spikes, best with 4 GB or more). On the **Properties** tab, view
+distance, simulation distance and max players explain what they cost; lower the simulation distance
+first when the server lags.
+
+**Newer builds.** For Paper and Purpur servers MCServer looks for a newer build of the same Minecraft
+version once per session (it asks PaperMC's or Purpur's API). If there is one, the dashboard offers
+*Update…*: with the server stopped, MCServer makes a backup, downloads and checks the new build and
+switches to it. The previous JAR stays in the folder, so you can switch back in **Edit…**.
 
 ## Worlds
 
@@ -151,9 +200,74 @@ The **Backups** tab keeps copies of the server: the world and settings, without 
 - **Restore…** — stop the server first. Before restoring, MCServer saves the current state as a
   *Before restore* backup, so a restore can be undone.
 - **Delete…** — moves a backup to the Recycle Bin.
+- **Check** — reads the whole backup back and checks every file, so you know it can be restored.
+  Every new backup is checked like this before it is listed.
+- **Change folder…** — puts this server's new backups into another folder, for example on another
+  drive (MCServer adds a folder named after the server). Backups already made stay where they are and
+  stay listed; **Use the default** goes back to MCServer's servers folder.
+- **up to … GB** — with automatic backups, the oldest automatic backups are removed (to the Recycle
+  Bin) while they take more space than this; the newest is always kept.
 
 If MCServer or Windows was closed while a server was running, MCServer tells you on the next start
 and offers to open the backups.
+
+## Schedule
+
+The **Schedule** tab runs things by themselves while MCServer is open and the server is running.
+
+<img src="images/schedule.png" width="760" alt="The Schedule tab with a daily restart and commands">
+
+- **Daily restart…** — the server stops gracefully and starts again at the time you choose (this
+  PC's time). Players can be warned in the chat 10, 5 and 1 minutes before.
+- **Command…** — a console command (without the `/`), every day at a time or every few minutes, for
+  example `save-all` or `say Welcome!`.
+- **Turn off** / **Turn on** and **Delete** change the selected task.
+
+A time missed while the PC slept or MCServer was closed is skipped, not run late.
+
+## Files
+
+The **Files** tab shows the server's own files.
+
+- **Logs and crash reports** — read the server's logs (`logs/`, older `.log.gz` files included) and
+  crash reports. A crash report shows its description and, when MCServer recognises the cause (for
+  example too little memory), what to do. Ctrl+F finds text.
+- **Config files** — edit `bukkit.yml`, `spigot.yml`, the files in `config/` (Paper) and plugin
+  configs in `plugins/`. Saving (Ctrl+S) works while the server is stopped; the previous version is
+  kept as `<file>.bak`, and changes apply on the next start. If another program changed the file
+  after you opened it, MCServer does not overwrite it. `server.properties` has its own
+  **Properties** tab.
+
+## Play with friends over the internet
+
+The **Network** tab shows where players connect and helps friends outside your home join.
+
+<img src="images/network.png" width="760" alt="The Network tab: LAN address, opening the port, IPv6 and the tunnel advice">
+
+- **On your network** — players on the same Wi-Fi or network use the LAN address shown here.
+- **Open port** — MCServer asks your router (UPnP) to forward the server's port to this PC and shows
+  the address friends type, for example `93.184.216.34:25565`. **Close port** undoes it, and MCServer
+  closes the port by itself when it exits. Windows may ask whether Java may use the network: choose
+  **Allow**. Tick **Open the port every time this server starts** to have it opened by itself as
+  soon as the server is running (also after a scheduled restart or when MCServer starts the server
+  for you).
+- **Check from the internet** — with the server running, MCServer asks two outside services whether
+  the server can be reached: api.ipify.org (your public address) and api.mcsrvstat.us (connects like
+  a player). They see your public address and port; nothing else is sent. Answers may be up to a
+  minute old.
+- **IPv6** — shown only when this PC has a public IPv6 address. Friends whose internet also has IPv6
+  connect straight to the address in brackets, for example `[2a02:2378::5]:25565`, with no port
+  forwarding, even behind carrier-grade NAT. It works only when your router lets incoming IPv6
+  connections through (many block them by default; look for an IPv6 firewall setting), and the
+  address can change when the router restarts.
+- **Ports closed? Use a tunnel** — when no router answers, the router refuses, or your provider
+  shares one public address among many customers (carrier-grade NAT), a port cannot be opened from
+  your PC. A tunnel works anyway: [playit.gg](https://playit.gg/download) is free — install it, add
+  a *Minecraft Java* tunnel for the server's local port and share the address it shows. You can
+  also forward the port by hand in your router's settings (TCP, to the LAN address shown).
+
+Anyone who knows the address can try to join. Keep **online-mode** on and consider a whitelist on
+the **Properties** tab.
 
 ## App settings
 
@@ -165,12 +279,23 @@ Open **Settings** at the bottom left (Ctrl+,).
 - **Servers** — open the servers folder; **Stop timeout** (how long Stop waits before Kill is
   offered); **Startup timeout** (how long a start may take); **Restart a server automatically
   after a crash** (at most 3 times in 10 minutes; a server you stopped yourself is never restarted).
+- **Background** — *Keep running when the window is closed*: while a server runs, closing the window
+  leaves MCServer in the notification area (by the clock); right-click its icon to open MCServer,
+  stop the server or exit. *Start with Windows* (installed MCServer only) starts it there when you
+  sign in, and *Start a server when MCServer opens* starts the server you choose, so it is up whenever
+  the PC is on.
+- **Notifications** — Windows notifications while MCServer is in the background: when a server
+  starts, stops or crashes, when players join or leave (off by default) and when a server lags
+  (it reports that it can't keep up; at most every 10 minutes).
+- **Updates** — once a day MCServer asks GitHub for the latest release (turn it off here). *Check now*
+  asks at once; when a newer version exists, *Download and install* downloads the installer, checks
+  it against the SHA-256 GitHub lists, and runs it after you agree (MCServer closes; a running server
+  is stopped first). Your servers and settings stay.
 - **Help** — the setup guide, **MCServer log** (opens the folder with MCServer's own log) and
   **About MCServer** (version and project page).
 
 Keyboard shortcuts: Ctrl+N new server · Ctrl+R start · Ctrl+, settings · F5 refresh the list ·
-Ctrl+1…4 tabs · Ctrl+L server list · Ctrl+K console.
-
+Ctrl+1…8 tabs · Ctrl+L server list · Ctrl+K console.
 ## Where your files are
 
 Everything you create lives in your user profile, never in the program folder:
@@ -213,8 +338,9 @@ in Settings. Check the console for errors.
 (unsaved changes since the last autosave are lost).
 
 **Friends can't join** — check that they use the address shown under **Players connect to** and
-that the server is *Running*. Over the internet, the port has to be forwarded on your router, and
-Windows Firewall must allow Java (Windows asks the first time a server starts).
+that the server is *Running*. Over the internet, use the **Network** tab: **Open port**, then
+**Check from the internet**; if ports stay closed, use a tunnel such as playit.gg. Windows Firewall
+must allow Java (Windows asks the first time a server starts).
 
 **Something else** — press **Details…** on an error to see the technical details and copy them,
 then [report the problem](https://github.com/theloomik/MCServer/issues/new/choose). Attaching

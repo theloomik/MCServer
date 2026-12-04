@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from mcserver.application.errors import InvalidJavaExecutable
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.launch_at_login import LaunchAtLogin
 from mcserver.application.settings import (
     STARTUP_TIMEOUT_RANGE,
     STOP_TIMEOUT_RANGE,
@@ -26,6 +27,7 @@ from mcserver.application.settings import (
     ApplicationSettings,
 )
 from mcserver.presentation import icons, theme
+from mcserver.presentation.controllers.app_updates import AppUpdateState
 from mcserver.presentation.controllers.server_management import ManagementController
 from mcserver.presentation.dialogs.edit_server_dialog import JavaPicker, pick_java_with_system_dialog
 from mcserver.presentation.dialogs.form import FormDialog, primary_button, secondary_button
@@ -50,6 +52,8 @@ class SettingsDialog(FormDialog):
 
     setup_guide_requested = Signal()
     about_requested = Signal()
+    check_updates_requested = Signal()
+    install_update_requested = Signal()
 
     def __init__(
         self,
@@ -61,6 +65,9 @@ class SettingsDialog(FormDialog):
         *,
         open_folder: FolderOpener | None = None,
         pick_java: JavaPicker | None = None,
+        server_choices: Sequence[tuple[str, str]] = (),
+        launch_at_login: LaunchAtLogin | None = None,
+        updates_available: bool = False,
     ) -> None:
         """Build the page from the current ``settings``."""
         super().__init__(messages.text("settings.title"), messages.text("settings.subtitle"), parent)
@@ -71,6 +78,7 @@ class SettingsDialog(FormDialog):
         self._open_folder = open_folder
         self._pick_java = pick_java or pick_java_with_system_dialog(messages)
         self._java_executable = settings.java_executable
+        self._launch_at_login = launch_at_login
         text = messages.text
 
         # Appearance
@@ -140,6 +148,65 @@ class SettingsDialog(FormDialog):
         self.auto_restart_check = QCheckBox()
         self.auto_restart_check.setChecked(settings.auto_restart)
         self._row(servers, "settings.auto_restart.label", "settings.auto_restart.hint", self.auto_restart_check)
+
+        # Background
+        background = self._section("settings.section.background", "clock")
+        self.tray_check = QCheckBox()
+        self.tray_check.setChecked(settings.close_to_tray)
+        self._row(background, "settings.tray.label", "settings.tray.hint", self.tray_check)
+        self.login_check = QCheckBox()
+        login_ready = launch_at_login is not None and launch_at_login.available
+        self.login_check.setEnabled(login_ready)
+        self.login_check.setChecked(bool(login_ready and launch_at_login is not None and launch_at_login.enabled()))
+        self._login_was = self.login_check.isChecked()
+        self._row(
+            background,
+            "settings.login.label",
+            "settings.login.hint" if login_ready else "settings.login.unavailable",
+            self.login_check,
+        )
+        self.autostart_combo = QComboBox()
+        self.autostart_combo.addItem(text("settings.autostart.none"), None)
+        for server_id, name in server_choices:
+            self.autostart_combo.addItem(name, server_id)
+        self.autostart_combo.setCurrentIndex(max(0, self.autostart_combo.findData(settings.autostart_server)))
+        self._row(background, "settings.autostart.label", "settings.autostart.hint", self.autostart_combo)
+
+        # Notifications
+        notifications = self._section("settings.section.notifications", "info")
+        self.notify_server_check = QCheckBox()
+        self.notify_server_check.setChecked(settings.notify_server)
+        self._row(
+            notifications, "settings.notify.server.label", "settings.notify.server.hint", self.notify_server_check
+        )
+        self.notify_players_check = QCheckBox()
+        self.notify_players_check.setChecked(settings.notify_players)
+        self._row(notifications, "settings.notify.players.label", None, self.notify_players_check)
+        self.notify_lag_check = QCheckBox()
+        self.notify_lag_check.setChecked(settings.notify_lag)
+        self._row(notifications, "settings.notify.lag.label", "settings.notify.lag.hint", self.notify_lag_check)
+
+        # Updates
+        updates = self._section("settings.section.updates", "download")
+        self.update_check = QCheckBox()
+        self.update_check.setChecked(settings.check_for_updates)
+        self._row(updates, "settings.updates.auto.label", "settings.updates.auto.hint", self.update_check)
+        self.update_status = _text("fieldHint")
+        self.update_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.check_now_button = button(text("settings.updates.check"), "secondary", "restart")
+        self.check_now_button.clicked.connect(self.check_updates_requested)
+        self.install_button = button(text("settings.updates.install"), "primary", "download")
+        self.install_button.clicked.connect(self.install_update_requested)
+        update_buttons = QWidget()
+        update_layout = QHBoxLayout(update_buttons)
+        update_layout.setContentsMargins(0, 0, 0, 0)
+        update_layout.setSpacing(8)
+        update_layout.addWidget(self.check_now_button)
+        update_layout.addWidget(self.install_button)
+        self._row(updates, "settings.updates.version", None, update_buttons, value=self.update_status)
+        for control in (self.update_check, self.check_now_button, self.install_button):
+            control.setEnabled(updates_available)
+        self.install_button.hide()
 
         # Help
         help_section = self._section("settings.section.help", "info")
@@ -261,11 +328,48 @@ class SettingsDialog(FormDialog):
             auto_restart=self.auto_restart_check.isChecked(),
             language=self.language_combo.currentData(),
             theme=self.theme_combo.currentData(),
+            close_to_tray=self.tray_check.isChecked(),
+            autostart_server=self.autostart_combo.currentData(),
+            check_for_updates=self.update_check.isChecked(),
+            notify_server=self.notify_server_check.isChecked(),
+            notify_players=self.notify_players_check.isChecked(),
+            notify_lag=self.notify_lag_check.isChecked(),
         )
         if error is not None:
             self.show_error(render_message(self._messages, error))
             return
+        if self._launch_at_login is not None and self.login_check.isChecked() != self._login_was:
+            try:
+                self._launch_at_login.set_enabled(self.login_check.isChecked())
+            except OSError as problem:
+                self.show_error(self._messages.text("errors.launch_at_login", reason=str(problem)))
+                return
         self.accept()
+
+    def show_update_state(self, state: AppUpdateState, current_version: str) -> None:
+        """Show the running version and what the last check or download found."""
+        text = self._messages.text
+        if state.checking:
+            status = text("settings.updates.checking")
+        elif state.downloading:
+            status = text("settings.updates.downloading")
+        elif state.error is not None:
+            status = render_message(self._messages, state.error)
+        elif state.release is not None:
+            status = text("settings.updates.available", version=state.release.version, current=current_version)
+        elif state.checked:
+            status = text("settings.updates.latest", version=current_version)
+        else:
+            status = text("settings.updates.current", version=current_version)
+        self.update_status.setText(status)
+        release = state.release
+        self.install_button.setVisible(release is not None)
+        self.install_button.setEnabled(release is not None and not state.busy)
+        if release is not None and not release.installable:
+            self.install_button.setText(text("settings.updates.open_page"))
+        else:
+            self.install_button.setText(text("settings.updates.install"))
+        self.check_now_button.setEnabled(self.update_check.isEnabled() and not state.busy)
 
     def _show_java(self) -> None:
         """Show which Java starts servers and whether it works."""

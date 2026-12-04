@@ -64,6 +64,22 @@ EXPECTED: dict[str, str] = {
     "mcserver.application.server_catalog.CatalogUnavailable": "errors.catalog_unavailable",
     "mcserver.application.server_catalog.DownloadCancelled": "progress.cancelled",
     "mcserver.application.server_catalog.DownloadFailed": "errors.download_failed",
+    # application/app_updates.py
+    "mcserver.application.app_updates.AppUpdateUnavailable": "errors.app_update",
+    # application/players.py and domain/players.py
+    "mcserver.application.players.PlayerListsBusy": "errors.player_lists_busy",
+    "mcserver.application.players.PlayerLookupUnavailable": "errors.player_lookup_unavailable",
+    "mcserver.application.players.PlayerNotFound": "errors.player_not_found",
+    "mcserver.domain.players.InvalidPlayerName": "errors.invalid_player_name",
+    "mcserver.domain.scheduled_tasks.InvalidTask": "errors.invalid_task",
+    # application/public_access.py
+    "mcserver.application.public_access.InternetCheckUnavailable": "errors.internet_check_unavailable",
+    "mcserver.application.public_access.PortMappingError": "errors.port_mapping_failed",
+    # application/server_installers.py
+    "mcserver.application.server_installers.ServerInstallFailed": "errors.install_failed",
+    # application/server_text_files.py
+    "mcserver.application.server_text_files.ConfigChangedOnDisk": "errors.config_changed",
+    "mcserver.application.server_text_files.UnsupportedTextFile": "errors.text_file",
     # application/settings.py
     "mcserver.application.settings.InvalidSettings": "errors.invalid_settings",
     # application/worlds.py

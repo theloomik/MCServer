@@ -30,6 +30,13 @@ _FIELDS = (
     "auto_restart",
     "first_run_completed",
     "theme",
+    "close_to_tray",
+    "autostart_server",
+    "check_for_updates",
+    "last_update_check",
+    "notify_server",
+    "notify_players",
+    "notify_lag",
 )
 
 

@@ -18,9 +18,13 @@ from PySide6.QtCore import QLocale, QThreadPool
 from PySide6.QtWidgets import QApplication
 
 from mcserver import APP_NAME, __version__
+from mcserver.application.app_updates import AppUpdates
+from mcserver.application.launch_at_login import MINIMIZED_ARGUMENT
 from mcserver.application.ports import JavaRuntimeProvider
 from mcserver.bootstrap.server_runtime import build_server_runtime
+from mcserver.infrastructure.github_releases import GitHubReleases
 from mcserver.infrastructure.psutil_metrics import total_memory_mb
+from mcserver.infrastructure.windows_startup import WindowsLaunchAtLogin
 from mcserver.presentation import icons
 from mcserver.presentation.adapters.session_end import CRASH_STOP_TIMEOUT_SECONDS, CrashHandler, SessionEndHandler
 from mcserver.presentation.appearance import apply_appearance
@@ -69,6 +73,15 @@ def build_services(root: Path, java_resolver: JavaRuntimeProvider | None = None)
         worlds=runtime.worlds,
         jar_catalog=runtime.jar_catalog,
         system_memory_mb=total_memory_mb(),
+        public_access=runtime.public_access,
+        players=runtime.players,
+        player_sessions=runtime.player_sessions,
+        tasks=runtime.tasks,
+        text_files=runtime.text_files,
+        jar_updates=runtime.jar_updates,
+        app_updates=AppUpdates(GitHubReleases(root.parent / "updates"), __version__, runtime.settings),
+        launch_at_login=WindowsLaunchAtLogin(),
+        server_events=runtime.server_events,
     )
     # A restore cut off by a crash is repaired before anything else touches the server folders.
     runtime.backups.recover_interrupted_restores()
@@ -86,10 +99,10 @@ class WindowHost:
     def __init__(self, services: PresentationServices, messages: Messages) -> None:
         """Create the first window."""
         self._services = services
-        self.window = self._create(messages)
+        self.window = self._create(messages, startup_tasks=True)
 
-    def _create(self, messages: Messages) -> MainWindow:
-        window = MainWindow(self._services, messages, first_run_guide=True)
+    def _create(self, messages: Messages, startup_tasks: bool = False) -> MainWindow:
+        window = MainWindow(self._services, messages, first_run_guide=True, startup_tasks=startup_tasks)
         window.language_change_requested.connect(self.switch_language)
         return window
 
@@ -113,7 +126,7 @@ class WindowHost:
         return new
 
 
-def run(app: QApplication, services: PresentationServices, messages: Messages) -> int:
+def run(app: QApplication, services: PresentationServices, messages: Messages, minimized: bool = False) -> int:
     """Show the main window, run the event loop, then release backend resources once."""
     crash_handler = CrashHandler(services.coordinator, app.exit, CRASH_STOP_TIMEOUT_SECONDS)
     previous_hook = sys.excepthook
@@ -132,7 +145,13 @@ def run(app: QApplication, services: PresentationServices, messages: Messages) -
                 services.coordinator, messages.text("session.block_reason"), lambda: int(host.window.winId())
             )
             app.commitDataRequest.connect(session_end)
-        host.window.show()
+        if minimized and host.window.tray is not None:
+            app.setQuitOnLastWindowClosed(False)  # started with Windows: only the tray icon shows
+        else:
+            host.window.show()
+        if host.window.tray is not None:
+            app.setQuitOnLastWindowClosed(False)
+            host.window.destroyed.connect(app.quit)
         return app.exec()
     finally:
         sys.excepthook = previous_hook
@@ -187,4 +206,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     start_log_file(logs_folder(root), __version__)
     services = build_services(root)
     setting = services.settings.current.language if services.settings is not None else None
-    return run(app, services, messages_for(resolve_language(setting, QLocale.system().name())))
+    arguments = list(sys.argv if argv is None else argv)
+    minimized = MINIMIZED_ARGUMENT in arguments
+    return run(app, services, messages_for(resolve_language(setting, QLocale.system().name())), minimized)

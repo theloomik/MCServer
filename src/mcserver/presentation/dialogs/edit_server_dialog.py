@@ -5,9 +5,10 @@ from __future__ import annotations
 import shlex
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from mcserver.domain.server_configuration import ServerConfiguration
+from mcserver.domain.server_presets import uses_optimized_arguments, with_optimized_arguments
 from mcserver.presentation.controllers.server_management import ManagementController
 from mcserver.presentation.dialogs.form import FormDialog, primary_button, secondary_button
 from mcserver.presentation.errors import render_message
@@ -81,6 +82,15 @@ class EditServerDialog(FormDialog):
             messages.text("edit.jar.hint_running") if running else "",
             into=advanced,
         )
+        self.optimize_check = QCheckBox(messages.text("edit.optimize.label"))
+        self.optimize_check.setChecked(uses_optimized_arguments(configuration.jvm_arguments))
+        self.optimize_check.toggled.connect(self._on_optimize)
+        self.body.addWidget(self.optimize_check)
+        optimize_hint = QLabel(messages.text("edit.optimize.hint"))
+        optimize_hint.setObjectName("fieldHint")
+        optimize_hint.setWordWrap(True)
+        self.body.addWidget(optimize_hint)
+        self.body.addSpacing(10)
         self.jvm_edit = QLineEdit(join_arguments(configuration.jvm_arguments))
         self.add_field(messages.text("edit.jvm.label"), self.jvm_edit, messages.text("edit.jvm.hint"), into=advanced)
         self.java_edit = QLineEdit(configuration.java_path or "")
@@ -125,6 +135,14 @@ class EditServerDialog(FormDialog):
             self.show_error(render_message(self._messages, error))
             return
         self.accept()
+
+    def _on_optimize(self, enabled: bool) -> None:
+        """Add or remove the tuned garbage-collector options in the Java options field."""
+        try:
+            current = split_arguments(self.jvm_edit.text())
+        except ValueError:
+            current = ()
+        self.jvm_edit.setText(join_arguments(with_optimized_arguments(current, enabled)))
 
     def _choose_java(self) -> None:
         path = self._pick_java(self)

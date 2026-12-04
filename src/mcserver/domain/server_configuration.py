@@ -61,6 +61,19 @@ def validate_jvm_arguments(arguments: object) -> tuple[str, ...]:
     return arguments
 
 
+def is_safe_arguments_file(value: object) -> bool:
+    """Return whether ``value`` is a relative ``.txt`` path inside the server folder (``/`` separators)."""
+    if not isinstance(value, str) or not value or len(value) > 260 or _has_control_characters(value):
+        return False
+    parts = value.split("/")
+    return (
+        value.endswith(".txt")
+        and "\\" not in value
+        and ":" not in value
+        and all(part not in ("", ".", "..") for part in parts)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ServerConfiguration:
     """What MCServer must remember to launch a server; no runtime state (ADR 0003, ADR 0007).
@@ -70,6 +83,9 @@ class ServerConfiguration:
     changes; ``display_name`` is what users rename. ``jvm_arguments`` are extra
     Java options; ``java_path`` overrides the Java executable for this server.
     ``server_type`` and ``minecraft_version`` are optional labels.
+    ``launch_arguments_file`` (ADR 0011) starts the server with ``java @<file>``
+    instead of ``-jar``: the file a NeoForge installer writes, relative to the
+    server folder.
     """
 
     server_id: str
@@ -81,6 +97,7 @@ class ServerConfiguration:
     java_path: str | None = None
     server_type: str | None = None
     minecraft_version: str | None = None
+    launch_arguments_file: str | None = None
 
     def __post_init__(self) -> None:
         """Reject configurations that could not be launched safely."""
@@ -115,6 +132,9 @@ class ServerConfiguration:
                 or _has_control_characters(value)
             ):
                 raise InvalidServerConfiguration(f"Invalid {label}: {value!r}.")
+
+        if self.launch_arguments_file is not None and not is_safe_arguments_file(self.launch_arguments_file):
+            raise InvalidServerConfiguration(f"Invalid launch arguments file: {self.launch_arguments_file!r}.")
 
     @property
     def name(self) -> str:

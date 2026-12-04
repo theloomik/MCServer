@@ -17,6 +17,11 @@ Layout: ``<servers root>/.backups/<server_id>/<backup_id>.zip`` plus
   ``recover_interrupted_restores``.
 * **Delete:** archives go to the Recycle Bin (or the trash folder), like server
   folders. Server files are never deleted permanently.
+* **Another folder (2.1):** a server's new backups can go to a folder of the
+  user's choice (``<folder>/<server_id>``, for example on another drive), kept
+  in ``location.json``. Backups already in the default folder stay listed.
+* **Integrity (2.1):** every new archive is read back and its CRCs checked
+  before it counts as made; ``verify_backup`` repeats that check on demand.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ import os
 import shutil
 import zipfile
 import zlib
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -37,6 +43,8 @@ from mcserver.domain.server_configuration import is_safe_name
 from mcserver.infrastructure.recycle_bin import RecycleBinServerFilesRemover
 
 SCHEDULE_FILE_NAME = "schedule.json"
+LOCATION_FILE_NAME = "location.json"
+_METADATA_FILES = frozenset({SCHEDULE_FILE_NAME, LOCATION_FILE_NAME})
 
 BACKUPS_DIRECTORY = ".backups"
 EXCLUDED_TOP_LEVEL = frozenset({"cache", "libraries", "versions", "logs", "crash-reports", "debug", ".mcserver"})
@@ -52,27 +60,40 @@ _logger = logging.getLogger(__name__)
 class ZipBackupStore:
     """Implement ``BackupStore`` inside one servers root."""
 
-    def __init__(self, servers_directory: Path, remover: RecycleBinServerFilesRemover | None = None) -> None:
-        """Keep archives under ``<servers_directory>/.backups``."""
+    def __init__(
+        self,
+        servers_directory: Path,
+        remover: RecycleBinServerFilesRemover | None = None,
+        remover_for: Callable[[Path], RecycleBinServerFilesRemover] | None = None,
+    ) -> None:
+        """Keep archives under ``<servers_directory>/.backups`` (or a folder chosen per server).
+
+        ``remover_for`` returns the remover for a chosen folder outside the servers root.
+        """
         self._root = servers_directory.resolve()
         self._remover = remover or RecycleBinServerFilesRemover(self._root)
+        self._remover_for = remover_for or RecycleBinServerFilesRemover
 
     # --- listing -------------------------------------------------------------------------------
 
     def list_backups(self, server_id: str) -> tuple[BackupInfo, ...]:
         """Return backups with readable metadata whose archive exists, newest first."""
-        folder = self._backup_folder(server_id)
         found: list[BackupInfo] = []
-        for metadata in folder.glob("*.json") if folder.is_dir() else ():
-            if metadata.name == SCHEDULE_FILE_NAME:
-                continue
-            try:
-                info = _info_from(json.loads(metadata.read_text(encoding="utf-8")))
-            except (OSError, ValueError, KeyError, TypeError):
-                _logger.warning("Ignoring unreadable backup metadata %s.", metadata)
-                continue
-            if info.server_id == server_id and (folder / f"{info.backup_id}.zip").is_file():
-                found.append(info)
+        seen: set[str] = set()
+        for folder in self._folders(server_id):
+            for metadata in folder.glob("*.json") if folder.is_dir() else ():
+                if metadata.name in _METADATA_FILES:
+                    continue
+                try:
+                    info = _info_from(json.loads(metadata.read_text(encoding="utf-8")))
+                except (OSError, ValueError, KeyError, TypeError):
+                    _logger.warning("Ignoring unreadable backup metadata %s.", metadata)
+                    continue
+                if info.server_id != server_id or info.backup_id in seen:
+                    continue
+                if (folder / f"{info.backup_id}.zip").is_file():
+                    seen.add(info.backup_id)
+                    found.append(info)
         return tuple(sorted(found, key=lambda info: (info.created_at, info.backup_id), reverse=True))
 
     # --- create --------------------------------------------------------------------------------
@@ -93,14 +114,17 @@ class ZipBackupStore:
             raise BackupFailed(server_id, "the server folder does not exist")
         files = list(_backup_files(source))
         total = sum(size for _path, _name, size in files)
-        folder = self._backup_folder(server_id)
-        folder.mkdir(parents=True, exist_ok=True)
+        folder = self._primary_folder(server_id)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise BackupFailed(server_id, f"the backup folder {folder} cannot be used: {error}") from error
         free = shutil.disk_usage(folder).free
         if free < total + _FREE_SPACE_MARGIN:
             raise BackupFailed(
                 server_id, f"not enough free disk space ({free // 2**20} MB free, about {total // 2**20} MB needed)"
             )
-        backup_id = self._new_id(folder, created_at, kind)
+        backup_id = self._new_id(self._folders(server_id), created_at, kind)
         partial = folder / f"{backup_id}.zip.partial"
         archive = folder / f"{backup_id}.zip"
         done = 0
@@ -119,7 +143,13 @@ class ZipBackupStore:
                                     progress(done, total)
                     except FileNotFoundError:
                         continue  # removed while archiving (temporary files)
+            damaged = _first_damaged(partial)
+            if damaged is not None:
+                raise BackupFailed(server_id, f"the new archive did not read back correctly ({damaged})")
             os.replace(partial, archive)
+        except BackupFailed:
+            partial.unlink(missing_ok=True)
+            raise
         except (OSError, zipfile.BadZipFile) as error:
             partial.unlink(missing_ok=True)
             raise BackupFailed(server_id, f"the archive could not be written: {error}") from error
@@ -207,7 +237,12 @@ class ZipBackupStore:
         path = self._backup_folder(server_id) / SCHEDULE_FILE_NAME
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            return BackupSchedule(enabled=data["enabled"], interval_hours=data["interval_hours"], keep=data["keep"])
+            return BackupSchedule(
+                enabled=data["enabled"],
+                interval_hours=data["interval_hours"],
+                keep=data["keep"],
+                max_total_gb=data.get("max_total_gb", 0),
+            )
         except FileNotFoundError:
             return BackupSchedule()
         except (OSError, ValueError, KeyError, TypeError, InvalidBackupSchedule):
@@ -222,6 +257,7 @@ class ZipBackupStore:
             "enabled": schedule.enabled,
             "interval_hours": schedule.interval_hours,
             "keep": schedule.keep,
+            "max_total_gb": schedule.max_total_gb,
         }
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -234,11 +270,62 @@ class ZipBackupStore:
     def delete_backup(self, server_id: str, backup_id: str) -> RemovedServerFiles:
         """Move the archive and its description to the Recycle Bin (or trash)."""
         archive = self._archive(server_id, backup_id)
-        result = self._remover.remove_path(archive)
+        inside_root = self._root in archive.resolve().parents
+        remover = self._remover if inside_root else self._remover_for(archive.parent)
+        result = remover.remove_path(archive)
         metadata = archive.with_suffix(".json")
         if metadata.exists():
-            self._remover.remove_path(metadata)
+            remover.remove_path(metadata)
         return result
+
+    # --- integrity -----------------------------------------------------------------------------
+
+    def verify_backup(self, server_id: str, backup_id: str) -> None:
+        """Read the whole archive and check every file's CRC; raise ``BackupFailed`` if it is damaged."""
+        archive = self._archive(server_id, backup_id)
+        damaged = _first_damaged(archive)
+        if damaged is not None:
+            raise BackupFailed(server_id, f"the backup {backup_id} is damaged ({damaged})")
+
+    # --- location ------------------------------------------------------------------------------
+
+    def backup_location(self, server_id: str) -> str | None:
+        """Return the folder chosen for new backups (``None``: the default inside the servers folder)."""
+        path = self._backup_folder(server_id) / LOCATION_FILE_NAME
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            _logger.warning("Ignoring the unreadable backup location %s.", path)
+            return None
+        folder = data.get("folder") if isinstance(data, dict) else None
+        return folder if isinstance(folder, str) and folder else None
+
+    def set_backup_location(self, server_id: str, folder: str | None) -> None:
+        """Put new backups into ``folder`` (``None``: back to the default); the folder must be usable."""
+        if folder is not None:
+            chosen = Path(folder)
+            if not chosen.is_absolute():
+                raise BackupFailed(server_id, "choose a complete folder path")
+            resolved = chosen.resolve()
+            if resolved == self._root or self._root in resolved.parents:
+                raise BackupFailed(server_id, "choose a folder outside the servers folder")
+            target = resolved / server_id
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+                probe = target / ".mcserver-write-test"
+                probe.write_bytes(b"")
+                probe.unlink()
+            except OSError as error:
+                raise BackupFailed(server_id, f"cannot write to {resolved}: {error}") from error
+            folder = str(resolved)
+        default = self._backup_folder(server_id)
+        try:
+            default.mkdir(parents=True, exist_ok=True)
+            _write_json(default / LOCATION_FILE_NAME, {"format_version": 1, "folder": folder})
+        except OSError as error:
+            raise BackupFailed(server_id, f"the backup folder could not be saved: {error}") from error
 
     # --- helpers -------------------------------------------------------------------------------
 
@@ -246,6 +333,19 @@ class ZipBackupStore:
         if not is_safe_name(server_id):
             raise BackupFailed(server_id, "invalid server identifier")
         return self._root / BACKUPS_DIRECTORY / server_id
+
+    def _primary_folder(self, server_id: str) -> Path:
+        """Return where new backups of ``server_id`` go."""
+        chosen = self.backup_location(server_id)
+        return Path(chosen) / server_id if chosen else self._backup_folder(server_id)
+
+    def _folders(self, server_id: str) -> list[Path]:
+        """Return the chosen folder (if any) and the default one."""
+        folders = [self._primary_folder(server_id)]
+        default = self._backup_folder(server_id)
+        if default not in folders:
+            folders.append(default)
+        return folders
 
     def _server_folder(self, directory: str) -> Path:
         if not is_safe_name(directory):
@@ -255,18 +355,31 @@ class ZipBackupStore:
     def _archive(self, server_id: str, backup_id: str) -> Path:
         if not is_safe_name(backup_id):
             raise BackupFailed(server_id, "invalid backup identifier")
-        archive = self._backup_folder(server_id) / f"{backup_id}.zip"
-        if not archive.is_file():
-            raise BackupFailed(server_id, f"the archive {archive.name} is missing")
-        return archive
+        for folder in self._folders(server_id):
+            archive = folder / f"{backup_id}.zip"
+            if archive.is_file():
+                return archive
+        raise BackupFailed(server_id, f"the archive {backup_id}.zip is missing")
 
     @staticmethod
-    def _new_id(folder: Path, created_at: datetime, kind: BackupKind) -> str:
+    def _new_id(folders: list[Path], created_at: datetime, kind: BackupKind) -> str:
+        """Return an identifier no backup of this server uses, in any of its folders."""
         base = f"{created_at.strftime('%Y%m%d-%H%M%S')}-{kind.value}"
         candidate, number = base, 2
-        while (folder / f"{candidate}.zip").exists() or (folder / f"{candidate}.json").exists():
+        while any(
+            (folder / f"{candidate}.zip").exists() or (folder / f"{candidate}.json").exists() for folder in folders
+        ):
             candidate, number = f"{base}-{number}", number + 1
         return candidate
+
+
+def _first_damaged(archive: Path) -> str | None:
+    """Return the first damaged member of ``archive`` (or why it cannot be read), ``None`` when all is well."""
+    try:
+        with zipfile.ZipFile(archive) as zip_file:
+            return zip_file.testzip()
+    except (OSError, zipfile.BadZipFile, zlib.error, ValueError) as error:
+        return str(error) or type(error).__name__
 
 
 def _backup_files(source: Path):  # type: ignore[no-untyped-def]

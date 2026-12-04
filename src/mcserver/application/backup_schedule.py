@@ -17,6 +17,8 @@ _logger = logging.getLogger(__name__)
 
 INTERVAL_HOURS_RANGE = (1, 168)
 KEEP_RANGE = (1, 100)
+MAX_TOTAL_GB_RANGE = (0, 10_000)
+GIGABYTE = 1024**3
 RETRY_AFTER = timedelta(minutes=15)
 """After a failed scheduled backup, wait this long before trying again."""
 
@@ -33,6 +35,8 @@ class BackupSchedule:
     interval_hours: int = 6
     keep: int = 10
     """Only scheduled backups are counted and removed; manual and safety backups are never removed."""
+    max_total_gb: int = 0
+    """Remove the oldest scheduled backups while they take more than this (0: no size limit)."""
 
     def __post_init__(self) -> None:
         """Reject values MCServer cannot use."""
@@ -41,6 +45,7 @@ class BackupSchedule:
         for name, value, (low, high) in (
             ("interval", self.interval_hours, INTERVAL_HOURS_RANGE),
             ("number of backups to keep", self.keep, KEEP_RANGE),
+            ("size limit", self.max_total_gb, MAX_TOTAL_GB_RANGE),
         ):
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise InvalidBackupSchedule(f"The {name} must be between {low} and {high}.")
@@ -157,12 +162,20 @@ class ScheduledBackups:
             raise
         with self._lock:
             self._failed_at.pop(server_id, None)
-        return ScheduledBackupResult(backup, self._prune(server_id, schedule.keep))
+        return ScheduledBackupResult(backup, self._prune(server_id, schedule.keep, schedule.max_total_gb))
 
-    def _prune(self, server_id: str, keep: int) -> tuple[str, ...]:
+    def _prune(self, server_id: str, keep: int, max_total_gb: int = 0) -> tuple[str, ...]:
         scheduled = [backup for backup in self._backups.list(server_id) if backup.kind is BackupKind.SCHEDULED]
+        extra = scheduled[keep:]
+        if max_total_gb > 0:
+            limit, total = max_total_gb * GIGABYTE, 0
+            for index, backup in enumerate(scheduled[:keep]):
+                total += backup.size_bytes
+                if index > 0 and total > limit:  # the newest backup is always kept
+                    extra = scheduled[index:]
+                    break
         removed: list[str] = []
-        for backup in scheduled[keep:]:
+        for backup in extra:
             try:
                 self._backups.delete(server_id, backup.backup_id)
             except Exception:

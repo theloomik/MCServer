@@ -30,6 +30,8 @@ class BackupsState:
     """The selected server's backup schedule (``None`` when schedules are not available)."""
     message: UserMessage | None = None
     tone: str = "notice"
+    location: str | None = None
+    """The folder new backups go to (``None``: the default inside the servers folder)."""
 
     @property
     def can_create(self) -> bool:
@@ -93,6 +95,7 @@ class BackupsController(QObject):
                     server_id=server_id,
                     backups=self._list(server_id),
                     schedule=self._load_schedule(server_id),
+                    location=self._load_location(server_id),
                     message=None,
                 )
             )
@@ -103,6 +106,7 @@ class BackupsController(QObject):
                 backups=self._list(server_id),
                 server_active=False,
                 schedule=self._load_schedule(server_id),
+                location=self._load_location(server_id),
             )
         )
 
@@ -160,6 +164,32 @@ class BackupsController(QObject):
             self._finish(message, "success")
 
         self._background.run(lambda: service.delete(backup.server_id, backup.backup_id), done, self._fail)
+
+    def verify(self, backup: BackupInfo) -> None:
+        """Check in the background that every file of ``backup`` reads back."""
+        service = self._service
+        if service is None or self._state.busy:
+            return
+        self._start()
+        self._background.run(
+            lambda: service.verify(backup.server_id, backup.backup_id),
+            lambda _result: self._finish(UserMessage("backups.verified", {"backup_id": backup.backup_id}), "success"),
+            self._fail,
+        )
+
+    def set_location(self, folder: str | None) -> None:
+        """Put new backups of the selected server into ``folder`` (``None``: the default)."""
+        service, server_id = self._service, self._state.server_id
+        if service is None or server_id is None or self._state.busy:
+            return
+        self._start()
+
+        def done(_result: object) -> None:
+            key = "backups.location.saved" if folder else "backups.location.default_saved"
+            self._finish(UserMessage(key, {"folder": folder or ""}), "success")
+            self._publish(replace(self._state, location=self._load_location(server_id)))
+
+        self._background.run(lambda: service.set_location(server_id, folder), done, self._fail)
 
     def cancel(self) -> None:
         """Ask the running create or restore to stop; what it wrote so far is removed."""
@@ -225,6 +255,14 @@ class BackupsController(QObject):
             return self._schedules.schedule(server_id)
         except Exception:
             return BackupSchedule()
+
+    def _load_location(self, server_id: str | None) -> str | None:
+        if self._service is None or server_id is None:
+            return None
+        try:
+            return self._service.location(server_id)
+        except Exception:
+            return None
 
     def _list(self, server_id: str | None) -> tuple[BackupInfo, ...]:
         if self._service is None or server_id is None:

@@ -10,8 +10,12 @@ from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
 from mcserver.application.errors import ServerStopTimedOut
+from mcserver.application.jar_updates import JarUpdates
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.player_stats import PlayerSessions
+from mcserver.application.players import PlayerManagement
 from mcserver.application.ports import JavaRuntimeProvider, Scheduler, ServerConfigurationRepository
+from mcserver.application.public_access import PublicAccess
 from mcserver.application.server_activity import ServerActivity
 from mcserver.application.server_address import ServerAddressLookup
 from mcserver.application.server_adoption import ServerAdoption
@@ -22,20 +26,36 @@ from mcserver.application.server_coordinator import (
     ServerCoordinator,
 )
 from mcserver.application.server_creation import ServerCreation
+from mcserver.application.server_events import ServerEvents
 from mcserver.application.server_health import ServerHealth
 from mcserver.application.server_management import ServerManagement
 from mcserver.application.server_metrics import ServerMetrics
 from mcserver.application.server_output import DEFAULT_OUTPUT_CAPACITY, ServerOutputBuffer
 from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ServerProvisioning
+from mcserver.application.server_tasks import ServerTasks
+from mcserver.application.server_text_files import ServerTextFiles
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
+from mcserver.infrastructure.internet_check import WebInternetCheck
 from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
-from mcserver.infrastructure.network import lan_ipv4_address
+from mcserver.infrastructure.mojang_profiles import MojangProfiles
+from mcserver.infrastructure.neoforge_installer import NeoForgeInstaller
+from mcserver.infrastructure.network import global_ipv6_address, lan_ipv4_address
+from mcserver.infrastructure.network_settings import FileNetworkSettings
+from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog
 from mcserver.infrastructure.psutil_metrics import PsutilProcessMetrics
 from mcserver.infrastructure.recycle_bin import RecycleBinServerFilesRemover
-from mcserver.infrastructure.server_catalog_http import DownloadCache, HttpClient, MojangCatalog, PaperCatalog
+from mcserver.infrastructure.server_catalog_http import (
+    DownloadCache,
+    FabricCatalog,
+    HttpClient,
+    MojangCatalog,
+    NeoForgeCatalog,
+    PaperCatalog,
+    PurpurCatalog,
+)
 from mcserver.infrastructure.server_configuration import (
     ConfiguredServerRunnerFactory,
     LegacyServerConfigurationRepository,
@@ -44,11 +64,15 @@ from mcserver.infrastructure.server_configuration_store import (
     JsonServerConfigurationRepository,
     StoredServerLaunchSettings,
 )
+from mcserver.infrastructure.server_data import ServerFolders
 from mcserver.infrastructure.server_files import LocalServerFilesystem
 from mcserver.infrastructure.server_folders import LocalServerFolderAdoption
 from mcserver.infrastructure.server_properties_file import FileServerPropertiesStore
 from mcserver.infrastructure.session_markers import FileSessionMarkerStore
 from mcserver.infrastructure.settings_store import JsonApplicationSettingsStore
+from mcserver.infrastructure.task_store import FileTaskStore
+from mcserver.infrastructure.text_files import LocalTextFiles
+from mcserver.infrastructure.upnp import UpnpPortMapper
 from mcserver.infrastructure.windows_job import ProcessGuard, default_process_guard
 from mcserver.infrastructure.world_folders import LocalWorldStore
 from mcserver.infrastructure.zip_backup_store import ZipBackupStore
@@ -97,6 +121,20 @@ class ServerRuntime:
     """World folders of each server (M3-BE-07)."""
     jar_catalog: ServerJarCatalog
     """Official Paper and Vanilla server JARs, downloaded and verified (M3-BE-06)."""
+    public_access: PublicAccess | None = None
+    """Opens the server port on the router (UPnP) and checks it from the internet; closed again on exit."""
+    players: PlayerManagement | None = None
+    """Whitelist, operators, bans and kicks."""
+    player_sessions: PlayerSessions | None = None
+    """Join and leave history for play-time statistics."""
+    tasks: ServerTasks | None = None
+    """Scheduled restarts and commands of each server."""
+    text_files: ServerTextFiles | None = None
+    """Logs, crash reports and config files of each server."""
+    jar_updates: JarUpdates | None = None
+    """Newer Paper and Purpur builds, installed after a backup."""
+    server_events: ServerEvents | None = None
+    """Starts, stops, crashes, joins, leaves and lag, for notifications."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -115,6 +153,8 @@ class ServerRuntime:
             stopped = False
         finally:
             dispatcher_stopped = self.output.close(10.0 if timeout is None else max(timeout, 1.0))
+            if self.public_access is not None:
+                self.public_access.close_all()
         return stopped and dispatcher_stopped
 
     def __enter__(self) -> "ServerRuntime":
@@ -178,13 +218,22 @@ def build_server_runtime(
     backups = BackupService(configurations, coordinator, backup_store)
     activity = ServerActivity(lambda server_id: _max_players(properties, server_id))
     output.subscribe(activity.on_line, replay=False)
+    folders = ServerFolders(servers_directory, configurations)
+    player_sessions = PlayerSessions(FileSessionLog(folders))
+    output.subscribe(player_sessions.on_line, replay=False)
+    server_events = ServerEvents()
+    output.subscribe(server_events.on_line, replay=False)
+    address = ServerAddressLookup(properties, lan_ipv4_address)
+    jar_catalog = _jar_catalog(servers_directory)
     return ServerRuntime(
         coordinator=coordinator,
         output=output,
         configurations=configurations,
         management=management,
         provisioning=provisioning,
-        server_creation=ServerCreation(management, provisioning),
+        server_creation=ServerCreation(
+            management, provisioning, {ServerType.NEOFORGE.value: NeoForgeInstaller(servers_directory, resolver)}
+        ),
         java=JavaSetup(resolver),
         health=ServerHealth(markers),
         settings=settings,
@@ -193,13 +242,33 @@ def build_server_runtime(
         metrics=ServerMetrics(coordinator, PsutilProcessMetrics(), configurations, monotonic),
         backups=backups,
         scheduled_backups=ScheduledBackups(backup_store, backups, coordinator),
-        jar_catalog=_jar_catalog(servers_directory),
+        jar_catalog=jar_catalog,
         worlds=WorldService(
             configurations, LocalWorldStore(servers_directory), properties, lambda: coordinator.active_server_id
         ),
         activity=activity,
         auto_restart=AutoRestartPolicy(lambda: settings.current.auto_restart),
-        address=ServerAddressLookup(properties, lan_ipv4_address),
+        address=address,
+        public_access=PublicAccess(
+            address,
+            lan_ipv4_address,
+            UpnpPortMapper(),
+            WebInternetCheck(),
+            FileNetworkSettings(folders),
+            global_ipv6_address,
+        ),
+        players=PlayerManagement(FilePlayerListStore(folders), properties, coordinator, MojangProfiles()),
+        player_sessions=player_sessions,
+        tasks=ServerTasks(FileTaskStore(folders)),
+        text_files=ServerTextFiles(LocalTextFiles(folders), lambda: coordinator.active_server_id),
+        jar_updates=JarUpdates(
+            management,
+            jar_catalog,
+            backups,
+            LocalServerFilesystem(servers_directory).install_jar,
+            lambda: coordinator.active_server_id,
+        ),
+        server_events=server_events,
     )
 
 
@@ -208,6 +277,9 @@ def _jar_catalog(servers_directory: Path) -> ServerJarCatalog:
     sources: dict[ServerType, CatalogSource] = {
         ServerType.PAPER: PaperCatalog(client),
         ServerType.VANILLA: MojangCatalog(client),
+        ServerType.PURPUR: PurpurCatalog(client),
+        ServerType.FABRIC: FabricCatalog(client),
+        ServerType.NEOFORGE: NeoForgeCatalog(client),
     }
     return ServerJarCatalog(sources, DownloadCache(servers_directory, client))
 

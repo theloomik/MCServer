@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from fakes import FakeRunnerFactory, InMemoryRepository, MemoryFilesystem, creation_for
 from PySide6.QtCore import Qt
@@ -77,6 +78,8 @@ class Setup:
         legacy: Legacy | None = None,
         delete_answer: bool | None = False,
         first_run_guide: bool = False,
+        window_options: dict[str, Any] | None = None,
+        **extra_services: Any,
     ) -> None:
         self.repository = InMemoryRepository(*configurations)
         self.factory = FakeRunnerFactory()
@@ -102,6 +105,7 @@ class Setup:
             java=JavaSetup(self.java),  # type: ignore[arg-type]
             settings=self.settings,
             adoption=ServerAdoption(self.management, LocalServerFolderAdoption(root)),
+            **extra_services,
         )
 
         def ask_delete(configuration: ServerConfiguration, _folder: Path) -> bool | None:
@@ -115,6 +119,7 @@ class Setup:
             ask_delete=ask_delete,
             notify_unclean=lambda _incident: None,
             first_run_guide=first_run_guide,
+            **(window_options or {}),
         )
         qtbot.addWidget(self.window)
         self.window.show()

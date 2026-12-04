@@ -5,22 +5,31 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from mcserver.application.app_updates import AppUpdates
 from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
+from mcserver.application.jar_updates import JarUpdates
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.launch_at_login import LaunchAtLogin
+from mcserver.application.player_stats import PlayerSessions
+from mcserver.application.players import PlayerManagement
+from mcserver.application.public_access import PublicAccess
 from mcserver.application.server_activity import ServerActivity
 from mcserver.application.server_address import ServerAddressLookup
 from mcserver.application.server_adoption import ServerAdoption
 from mcserver.application.server_catalog import ServerJarCatalog
 from mcserver.application.server_coordinator import ServerCoordinator
 from mcserver.application.server_creation import ServerCreation
+from mcserver.application.server_events import ServerEvents
 from mcserver.application.server_health import ServerHealth
 from mcserver.application.server_management import ServerManagement
 from mcserver.application.server_metrics import ServerMetrics
 from mcserver.application.server_output import ServerOutputBuffer
 from mcserver.application.server_properties import ServerPropertiesService
 from mcserver.application.server_provisioning import ServerProvisioning
+from mcserver.application.server_tasks import ServerTasks
+from mcserver.application.server_text_files import ServerTextFiles
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
 from mcserver.presentation.metrics_history import MetricsHistory
@@ -59,6 +68,15 @@ class PresentationServices:
         worlds: WorldService | None = None,
         jar_catalog: ServerJarCatalog | None = None,
         system_memory_mb: int | None = None,
+        public_access: PublicAccess | None = None,
+        players: PlayerManagement | None = None,
+        player_sessions: PlayerSessions | None = None,
+        tasks: ServerTasks | None = None,
+        text_files: ServerTextFiles | None = None,
+        jar_updates: JarUpdates | None = None,
+        app_updates: AppUpdates | None = None,
+        launch_at_login: LaunchAtLogin | None = None,
+        server_events: ServerEvents | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -99,6 +117,24 @@ class PresentationServices:
         """World folders of each server."""
         self.jar_catalog = jar_catalog
         """Official server JARs to download."""
+        self.public_access = public_access
+        """Opening the server port on the router and checking it from the internet."""
+        self.players = players
+        """Whitelist, operators, bans and kicks."""
+        self.player_sessions = player_sessions
+        """Play-time statistics from join and leave lines."""
+        self.tasks = tasks
+        """Scheduled restarts and commands."""
+        self.text_files = text_files
+        """Logs, crash reports and config files."""
+        self.jar_updates = jar_updates
+        """Newer Paper and Purpur builds."""
+        self.app_updates = app_updates
+        """Newer versions of MCServer itself."""
+        self.launch_at_login = launch_at_login
+        """The "start with Windows" entry."""
+        self.server_events = server_events
+        """Server events for notifications."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer

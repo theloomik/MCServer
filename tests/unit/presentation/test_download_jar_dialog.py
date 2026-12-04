@@ -18,7 +18,7 @@ from mcserver.application.server_catalog import (
     ServerType,
 )
 from mcserver.presentation.controllers.jar_catalog import JarCatalogController
-from mcserver.presentation.controllers.server_creation import ServerCreationController
+from mcserver.presentation.controllers.server_creation import ChosenJar, ServerCreationController
 from mcserver.presentation.dialogs.create_server_dialog import CreateServerDialog
 from mcserver.presentation.dialogs.download_jar_dialog import DownloadJarDialog
 from mcserver.presentation.i18n import messages_for
@@ -164,14 +164,16 @@ def test_create_dialog_uses_the_downloaded_jar(qtbot: QtBot, tmp_path: Path) -> 
     )
     downloaded = str(tmp_path / ".downloads" / "paper-1.21.11-132.jar")
 
-    def download(_parent: QWidget) -> str | None:
-        return downloaded
+    def download(_parent: QWidget) -> ChosenJar | None:
+        return ChosenJar(downloaded, "paper", "1.21.11")
 
     dialog = CreateServerDialog(controller, MESSAGES, download_jar=download)
     qtbot.addWidget(dialog)
     assert not dialog.download_button.isHidden()
     dialog.download_button.click()
-    assert dialog.form().source_jar == downloaded and dialog.jar_edit.text() == "paper-1.21.11-132.jar"
+    form = dialog.form()
+    assert form.source_jar == downloaded and dialog.jar_edit.text() == "paper-1.21.11-132.jar"
+    assert (form.server_type, form.minecraft_version, form.installer) == ("paper", "1.21.11", False)
 
     plain = CreateServerDialog(controller, MESSAGES)
     qtbot.addWidget(plain)

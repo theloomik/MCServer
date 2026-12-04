@@ -9,7 +9,7 @@ from enum import Enum
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QLocale, QObject, QProcess, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -25,23 +25,34 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mcserver import APP_NAME
 from mcserver.application.backups import BackupInfo
 from mcserver.application.errors import JavaNotFound, JavaVersionTooOld
 from mcserver.application.ports import StartOptions
+from mcserver.application.server_events import EventKind, ServerEvent, StatusPoint, status_events
 from mcserver.application.server_health import UncleanShutdown
+from mcserver.domain.lifecycle import ServerState
+from mcserver.domain.players import PlayerList
+from mcserver.domain.scheduled_tasks import DueAction, DueKind, ScheduledTask, TaskKind
 from mcserver.domain.server_configuration import ServerConfiguration
 from mcserver.presentation import appearance, theme
 from mcserver.presentation.adapters.output_bridge import OutputBridge
 from mcserver.presentation.adapters.status_poller import StatusPoller
+from mcserver.presentation.controllers.app_updates import AppUpdatesController
 from mcserver.presentation.controllers.backups import BackupsController
 from mcserver.presentation.controllers.console import ConsoleController
+from mcserver.presentation.controllers.files import FilesController
 from mcserver.presentation.controllers.first_run import Ending, FirstRunController
 from mcserver.presentation.controllers.jar_catalog import JarCatalogController
+from mcserver.presentation.controllers.jar_updates import JarUpdatesController, UpdateState
+from mcserver.presentation.controllers.network import NetworkController
+from mcserver.presentation.controllers.players import PlayersController
 from mcserver.presentation.controllers.properties import PropertiesController
-from mcserver.presentation.controllers.server_creation import ServerCreationController
+from mcserver.presentation.controllers.server_creation import ChosenJar, ServerCreationController
 from mcserver.presentation.controllers.server_dashboard import ServerDashboardController
 from mcserver.presentation.controllers.server_list import ServerListController, ServerListState
 from mcserver.presentation.controllers.server_management import ManagementController
+from mcserver.presentation.controllers.tasks import TasksController
 from mcserver.presentation.controllers.worlds import WorldsController
 from mcserver.presentation.dialogs.about_dialog import AboutDialog
 from mcserver.presentation.dialogs.adopt_server_dialog import AdoptServerDialog
@@ -53,18 +64,25 @@ from mcserver.presentation.dialogs.edit_server_dialog import EditServerDialog
 from mcserver.presentation.dialogs.error_details_dialog import ErrorDetailsDialog
 from mcserver.presentation.dialogs.first_run import FirstRunDialog
 from mcserver.presentation.dialogs.java_setup_dialog import JavaChoice, JavaSetupDialog, pick_java_with_system_dialog
+from mcserver.presentation.dialogs.player_dialogs import PlayerDialogs, QtPlayerDialogs
 from mcserver.presentation.dialogs.settings_dialog import SettingsDialog
+from mcserver.presentation.dialogs.task_dialog import QtTaskDialogs, TaskDialogs
 from mcserver.presentation.dialogs.world_dialogs import QtWorldDialogs, WorldDialogs
 from mcserver.presentation.errors import UserMessage, describe_error, render_message
 from mcserver.presentation.i18n import Messages, resolve_language
 from mcserver.presentation.notifications import NotificationCenter
 from mcserver.presentation.services import PresentationServices
+from mcserver.presentation.tray import ServerTray, tray_available
 from mcserver.presentation.views.backups_view import BackupsView, format_created_at
+from mcserver.presentation.views.files_view import FilesView
 from mcserver.presentation.views.modal_host import ModalHost
+from mcserver.presentation.views.network_view import NetworkView
 from mcserver.presentation.views.page_host import PageHost
+from mcserver.presentation.views.players_view import PlayersView
 from mcserver.presentation.views.server_dashboard_view import ServerDashboardView
 from mcserver.presentation.views.server_list_view import ServerListView
 from mcserver.presentation.views.server_properties_view import ServerPropertiesView
+from mcserver.presentation.views.tasks_view import TasksView, describe_task
 from mcserver.presentation.views.toasts import ToastStack
 from mcserver.presentation.views.worlds_view import WorldsView
 from mcserver.presentation.wheel_guard import install_wheel_guard
@@ -73,6 +91,7 @@ from mcserver.presentation.workers import BackgroundRunner
 _logger = logging.getLogger(__name__)
 METRICS_INTERVAL_MS = 2000
 BACKUP_CHECK_INTERVAL_MS = 60_000
+TASK_CHECK_INTERVAL_MS = 15_000
 
 ConfirmExit = Callable[[str], bool]
 FolderOpener = Callable[[Path], bool]
@@ -104,6 +123,12 @@ AskAfterStopTimeout = Callable[[str, float], StopTimeoutChoice]
 def open_folder_with_system(path: Path) -> bool:
     """Open ``path`` in the system file manager; return whether it worked."""
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+class EventBridge(QObject):
+    """Moves server events (from any thread) to the GUI thread."""
+
+    received = Signal(object)
 
 
 class MainWindow(QMainWindow):
@@ -139,7 +164,11 @@ class MainWindow(QMainWindow):
         choose_log_path: LogPathChooser | None = None,
         auto_restart_delay_ms: int | None = None,
         world_dialogs: WorldDialogs | None = None,
+        player_dialogs: PlayerDialogs | None = None,
+        task_dialogs: TaskDialogs | None = None,
         first_run_guide: bool = False,
+        startup_tasks: bool = False,
+        tray_factory: Callable[[Messages, QObject], ServerTray | None] | None = None,
     ) -> None:
         """Build the window from already-created services and messages, then load the servers.
 
@@ -162,8 +191,17 @@ class MainWindow(QMainWindow):
         self._confirm_delete_backup = confirm_delete_backup or self._ask_to_delete_backup
         self._choose_log_path = choose_log_path or self._ask_log_path
         self._world_dialogs = world_dialogs or QtWorldDialogs(self, messages)
+        self._player_dialogs = player_dialogs or QtPlayerDialogs(self, messages)
+        self._task_dialogs = task_dialogs or QtTaskDialogs(self, messages)
         self.create_dialog: CreateServerDialog | None = None
         self._first_run_guide = first_run_guide
+        self._startup_tasks = startup_tasks
+        """Only the first window of a session starts the chosen server and checks for updates."""
+        self._quitting = False
+        self._tray_told = False
+        self._status_point: StatusPoint | None = None
+        self._event_bridge = EventBridge(self)
+        self._unsubscribe_events: Callable[[], None] | None = None
         self.first_run_controller: FirstRunController | None = None
         self.first_run_dialog: FirstRunDialog | None = None
         self.edit_dialog: EditServerDialog | None = None
@@ -190,7 +228,7 @@ class MainWindow(QMainWindow):
         self.console_controller = ConsoleController(self.output_bridge, parent=self)
         # Creation needs no Java: it is available without Java as well.
         self.creation_controller = ServerCreationController(
-            services.server_creation, services.management, self.background, self
+            services.server_creation, services.management, self.background, self, properties=services.properties
         )
         self.management_controller = ManagementController(services, self.background, self)
         self.properties_controller = PropertiesController(services.properties, self)
@@ -198,15 +236,30 @@ class MainWindow(QMainWindow):
             services.backups, self.background, self, schedules=services.scheduled_backups
         )
         self.worlds_controller = WorldsController(services.worlds, self.background, self)
+        self.network_controller = NetworkController(services.public_access, self.background, self)
+        self.tasks_controller = TasksController(services.tasks, self.background, self)
+        self.files_controller = FilesController(services.text_files, self.background, self)
+        self.updates_controller = JarUpdatesController(services.jar_updates, self.background, self)
+        self.app_updates_controller = AppUpdatesController(services.app_updates, self.background, self)
+        make_tray = tray_factory or (lambda text, parent: ServerTray(text, parent) if tray_available() else None)
+        self.tray: ServerTray | None = make_tray(messages, self)
+        self.players_controller = PlayersController(services.players, services.player_sessions, self.background, self)
         self.jar_catalog_controller = (
             JarCatalogController(services.jar_catalog, self.background, self) if services.jar_catalog else None
         )
         self.backup_timer = QTimer(self)
         self.backup_timer.setInterval(BACKUP_CHECK_INTERVAL_MS)
         self.backup_timer.timeout.connect(self.backups_controller.run_scheduled)
+        self.task_timer = QTimer(self)
+        self.task_timer.setInterval(TASK_CHECK_INTERVAL_MS)
+        self.task_timer.timeout.connect(self.run_due_tasks)
 
         self.server_list_view = ServerListView(messages)
         self.dashboard_view = ServerDashboardView(messages, services.servers_root, self.console_controller.available)
+        self.players_view: PlayersView | None = None
+        if self.players_controller.available:
+            self.players_view = PlayersView(messages)
+            self.dashboard_view.add_tab("players", self.players_view)
         self.properties_view: ServerPropertiesView | None = None
         if self.properties_controller.available:
             self.properties_view = ServerPropertiesView(messages)
@@ -219,6 +272,18 @@ class MainWindow(QMainWindow):
         if self.backups_controller.available:
             self.backups_view = BackupsView(messages)
             self.dashboard_view.add_tab("backups", self.backups_view)
+        self.tasks_view: TasksView | None = None
+        if self.tasks_controller.available:
+            self.tasks_view = TasksView(messages)
+            self.dashboard_view.add_tab("schedule", self.tasks_view)
+        self.files_view: FilesView | None = None
+        if self.files_controller.available:
+            self.files_view = FilesView(messages)
+            self.dashboard_view.add_tab("files", self.files_view)
+        self.network_view: NetworkView | None = None
+        if self.network_controller.available:
+            self.network_view = NetworkView(messages)
+            self.dashboard_view.add_tab("network", self.network_view)
         self.dashboard_view.set_metrics_available(services.metrics is not None)
         self.metrics_timer = QTimer(self)
         self.metrics_timer.setInterval(METRICS_INTERVAL_MS)
@@ -234,6 +299,8 @@ class MainWindow(QMainWindow):
             self.metrics_timer.start()
         if services.scheduled_backups is not None and services.backups is not None:
             self.backup_timer.start()
+        if self.tasks_controller.available and services.coordinator is not None:
+            self.task_timer.start()
         self.server_list_controller.refresh()
         # Shown once the window is up: incidents from the previous session, then the setup guide.
         QTimer.singleShot(0, self._after_start)
@@ -387,7 +454,63 @@ class MainWindow(QMainWindow):
             self.backups_view.restore_requested.connect(self.request_restore)
             self.backups_view.delete_requested.connect(self.request_delete_backup)
             self.backups_view.schedule_changed.connect(backups.save_schedule)
+            self.backups_view.verify_requested.connect(backups.verify)
+            self.backups_view.location_change_requested.connect(self.request_backup_folder)
+            self.backups_view.location_reset_requested.connect(lambda: backups.set_location(None))
         backups.scheduled_finished.connect(self.notify)
+        players = self.players_controller
+        if self.players_view is not None:
+            players.state_changed.connect(self.players_view.show_state)
+            self.players_view.add_requested.connect(self.request_add_player)
+            self.players_view.remove_requested.connect(self.request_remove_player)
+            self.players_view.kick_requested.connect(self.request_kick_player)
+            self.players_view.ban_requested.connect(self.request_ban_player)
+            self.players_view.op_requested.connect(lambda name: players.add(PlayerList.OPERATORS, name))
+            self.players_view.whitelist_toggled.connect(players.set_whitelist)
+            self.players_view.refresh_requested.connect(players.refresh)
+        tasks = self.tasks_controller
+        if self.tasks_view is not None:
+            tasks.state_changed.connect(self.tasks_view.show_state)
+            self.tasks_view.add_requested.connect(self.request_add_task)
+            self.tasks_view.remove_requested.connect(self.request_remove_task)
+            self.tasks_view.toggle_requested.connect(tasks.set_enabled)
+        if self.tray is not None:
+            self.tray.open_requested.connect(self.show_from_tray)
+            self.tray.stop_requested.connect(lambda: self.dashboard_controller.stop_active())
+            self.tray.exit_requested.connect(self.request_exit)
+            self.tray.show()
+        self._event_bridge.received.connect(self._on_server_event)
+        events = self._services.server_events
+        if events is not None:
+            self._unsubscribe_events = events.subscribe(self._event_bridge.received.emit)
+        if self.poller is not None:
+            self.poller.changed.connect(self._publish_status_events)
+        self.app_updates_controller.found.connect(self._on_app_update_found)
+        self.app_updates_controller.downloaded.connect(self._on_app_update_downloaded)
+        updates = self.updates_controller
+        updates.state_changed.connect(self._show_update)
+        updates.finished.connect(self.notify)
+        updates.updated.connect(lambda configuration: self._on_servers_changed(configuration.server_id))
+        self.dashboard_view.update_requested.connect(self.request_jar_update)
+        files = self.files_controller
+        if self.files_view is not None:
+            files.state_changed.connect(self.files_view.show_state)
+            self.files_view.log_requested.connect(files.open_log)
+            self.files_view.config_requested.connect(self.request_open_config)
+            self.files_view.save_requested.connect(files.save_config)
+            self.files_view.revert_requested.connect(self.files_view.revert)
+            self.files_view.refresh_requested.connect(files.refresh)
+        network = self.network_controller
+        if self.network_view is not None:
+            network.state_changed.connect(self.network_view.show_state)
+            self.network_view.open_requested.connect(network.open_port)
+            self.network_view.close_requested.connect(network.close_port)
+            self.network_view.check_requested.connect(network.check_from_internet)
+            self.network_view.open_on_start_toggled.connect(network.set_open_on_start)
+            self.network_view.copy_requested.connect(self._copy_address)
+            self.network_view.open_url_requested.connect(self._open_web_page)
+            # The port lives in server.properties: read it again when the properties change.
+            properties.state_changed.connect(lambda _state: network.refresh())
 
         console = self.console_controller
         console.lines_appended.connect(self.dashboard_view.console.append_lines)
@@ -409,12 +532,24 @@ class MainWindow(QMainWindow):
         self.worlds_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.backups_controller.show_server(selected_id)
         self.backups_controller.set_active_server(self.dashboard_controller.active_server_id)
+        self.network_controller.show_server(selected_id)
+        self.network_controller.set_active_server(self.dashboard_controller.active_server_id)
+        self.players_controller.show_server(selected_id)
+        self.tasks_controller.show_server(selected_id)
+        self.files_controller.show_server(selected_id)
+        self.updates_controller.show_server(state.selected.configuration if state.selected else None)
+        self.files_controller.set_active_server(self.dashboard_controller.active_server_id)
+        self.players_controller.set_active_server(self.dashboard_controller.active_server_id)
         self.sample_metrics()
         self.show_address(selected_id)
 
     def _on_server_picked(self, server_id: object) -> None:
         """Picking a server closes open pages first; a page that is still working keeps the old selection."""
-        if not self.page_host.dismiss_all() or not self.content_host.dismiss_all():
+        if (
+            not self.page_host.dismiss_all()
+            or not self.content_host.dismiss_all()
+            or not self._discard_unsaved_config()
+        ):
             self.server_list_view.show_state(self.server_list_controller.state)
             return
         self.server_list_controller.select(server_id if isinstance(server_id, str) else None)
@@ -436,16 +571,20 @@ class MainWindow(QMainWindow):
             controller, messages, parent, download_jar=download, system_memory_mb=self._services.system_memory_mb
         )
 
-    def download_server_jar(self, parent: QWidget) -> str | None:
-        """Let the user pick and download an official server JAR; return the verified file (M3-GUI-06)."""
+    def download_server_jar(self, parent: QWidget) -> ChosenJar | None:
+        """Let the user pick and download an official server file; return it with its type and version."""
         controller = self.jar_catalog_controller
         if controller is None:
             return None
         dialog = DownloadJarDialog(controller, self._messages, parent)
         self.run_page(dialog, compact=False)
-        path = dialog.path
+        path, download = dialog.path, dialog.download
         dialog.deleteLater()
-        return path
+        if path is None:
+            return None
+        if download is None:
+            return ChosenJar(path)
+        return ChosenJar(path, download.server_type.value, download.version, download.installer)
 
     def _on_create_dialog_finished(self, _result: int) -> None:
         dialog, self.create_dialog = self.create_dialog, None
@@ -494,14 +633,22 @@ class MainWindow(QMainWindow):
         activity = self._services.activity
         if activity is None or snapshot is None:
             self.dashboard_view.show_activity(None)
+            self.players_controller.set_online(())
+            self.dashboard_view.console.set_players(())
         else:
-            self.dashboard_view.show_activity(activity.snapshot(snapshot.server_id))
+            current = activity.snapshot(snapshot.server_id)
+            self.dashboard_view.show_activity(current)
+            self.players_controller.set_online(current.players)
+            self.dashboard_view.console.set_players(current.players)
 
     def show_address(self, server_id: str | None) -> None:
         """Show the LAN address of ``server_id`` in the server card (M3-GUI-05)."""
         lookup = self._services.address
         address = lookup.address(server_id) if lookup is not None and server_id is not None else None
         self.dashboard_view.show_address(address)
+
+    def _open_web_page(self, url: str) -> None:
+        QDesktopServices.openUrl(QUrl(url))
 
     def _copy_address(self, text: str) -> None:
         clipboard = QGuiApplication.clipboard()
@@ -519,11 +666,145 @@ class MainWindow(QMainWindow):
         active = self.dashboard_controller.active_server_id
         self.backups_controller.set_active_server(active)
         self.worlds_controller.set_active_server(active)
+        self.network_controller.set_active_server(active)
+        self.players_controller.set_active_server(active)
+        self.files_controller.set_active_server(active)
+        if self.tray is not None:
+            self.tray.show_status(active)
 
     def _on_properties_state(self, state: object) -> None:
         message = getattr(state, "message", None)
         if message is not None and message.key in ("properties.saved", "properties.saved_restart"):
             self.worlds_controller.refresh()
+
+    def request_add_player(self, kind: object) -> None:
+        """Ask for a player to whitelist, make operator or ban."""
+        if not isinstance(kind, PlayerList):
+            return
+        answer = self._player_dialogs.new_entry(kind)
+        if answer is not None:
+            self.players_controller.add(kind, *answer)
+
+    def request_remove_player(self, kind: object, name: str) -> None:
+        """Take a player off a list after asking."""
+        if isinstance(kind, PlayerList) and self._player_dialogs.confirm_remove(kind, name):
+            self.players_controller.remove(kind, name)
+
+    def request_kick_player(self, name: str) -> None:
+        """Ask for a reason, then disconnect the player."""
+        reason = self._player_dialogs.reason("kick", name)
+        if reason is not None:
+            self.players_controller.kick(name, reason)
+
+    def request_ban_player(self, name: str) -> None:
+        """Ask for a reason, then ban the player."""
+        reason = self._player_dialogs.reason("ban", name)
+        if reason is not None:
+            self.players_controller.add(PlayerList.BANNED, name, reason)
+
+    def request_backup_folder(self) -> None:
+        """Ask for the folder new backups of the selected server go to."""
+        folder = self._ask_backup_folder()
+        if folder:
+            self.backups_controller.set_location(folder)
+
+    def _ask_backup_folder(self) -> str | None:
+        current = self.backups_controller.state.location or str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, self._messages.text("backups.location.title"), current)
+        return folder or None
+
+    def _show_update(self, state: UpdateState) -> None:
+        update = state.update
+        if update is None:
+            self.dashboard_view.show_update(None, False)
+            return
+        key = "updates.working" if state.busy else "updates.available"
+        text = self._messages.text(key, current=update.current_file, new=update.download.file_name)
+        stopped = self.dashboard_controller.active_server_id != update.server_id
+        self.dashboard_view.show_update(text, stopped and not state.busy)
+
+    def request_jar_update(self) -> None:
+        """Ask, then back up the server and switch it to the newer build."""
+        update = self.updates_controller.state.update
+        if update is None:
+            return
+        if self.dashboard_controller.active_server_id == update.server_id:
+            self.notify(UserMessage("updates.stop_first"), "notice")
+            return
+        text = self._messages.text
+        answer = ask(
+            self,
+            text("updates.confirm.title"),
+            text("updates.confirm.text", current=update.current_file, new=update.download.file_name),
+            [Choice("cancel", text("dialog.cancel")), Choice("update", text("updates.update"), "primary")],
+            default="update",
+        )
+        if answer == "update":
+            self.updates_controller.apply()
+
+    def request_open_config(self, name: str) -> None:
+        """Open another config file, after asking whether to drop unsaved changes."""
+        if self._discard_unsaved_config():
+            self.files_controller.open_config(name)
+
+    def _discard_unsaved_config(self) -> bool:
+        view = self.files_view
+        if view is None or not view.has_unsaved_changes:
+            return True
+        text = self._messages.text
+        answer = ask(
+            self,
+            text("files.discard.title"),
+            text("files.discard.text"),
+            [Choice("cancel", text("dialog.cancel")), Choice("discard", text("files.discard.ok"), "danger")],
+            tone="danger",
+            default="cancel",
+        )
+        return answer == "discard"
+
+    def request_add_task(self, kind: object) -> None:
+        """Ask for a new scheduled restart or command."""
+        if isinstance(kind, TaskKind):
+            task = self._task_dialogs.new_task(kind)
+            if task is not None:
+                self.tasks_controller.add(task)
+
+    def request_remove_task(self, task: object) -> None:
+        """Delete a scheduled task after asking."""
+        if not isinstance(task, ScheduledTask):
+            return
+        what, when = describe_task(self._messages, task)
+        if self._task_dialogs.confirm_remove(f"{what} — {when}"):
+            self.tasks_controller.remove(task.task_id)
+
+    def run_due_tasks(self) -> None:
+        """Run what the running server's schedule asks for now (warnings, restarts, commands)."""
+        coordinator = self._services.coordinator
+        if coordinator is None:
+            return
+        status = coordinator.status()
+        running = status.active_server_id if status.state is ServerState.RUNNING else None
+        for action in self.tasks_controller.check(running):
+            if running is not None:
+                self._run_task_action(running, action)
+
+    def _run_task_action(self, server_id: str, action: DueAction) -> None:
+        coordinator = self._services.coordinator
+        if coordinator is None:
+            return
+        if action.kind is DueKind.RESTART:
+            if self.dashboard_controller.restart_active():
+                self.notify(UserMessage("tasks.notice.restarting", {"server_id": server_id}), "info")
+            return
+        if action.kind is DueKind.WARN:
+            command = "say " + self._messages.text("tasks.chat.restart_in", minutes=action.minutes_left)
+        else:
+            command = action.command
+
+        def failed(error: BaseException) -> None:
+            self.notify(UserMessage("tasks.notice.command_failed", {"command": command}, str(error)), "notice")
+
+        self.background.run(lambda: coordinator.send_command(server_id, command), lambda _result: None, failed)
 
     def request_new_world(self) -> None:
         """Ask for a name and seed; the server generates the world on its next start (M3-GUI-07)."""
@@ -722,9 +1003,25 @@ class MainWindow(QMainWindow):
             self._messages,
             self,
             open_folder=self._open_folder,
+            server_choices=[
+                (row.server_id, row.configuration.name) for row in self.server_list_controller.state.servers
+            ],
+            launch_at_login=self._services.launch_at_login,
+            updates_available=self.app_updates_controller.available,
         )
         dialog.setup_guide_requested.connect(self.open_first_run)
         dialog.about_requested.connect(self.open_about_dialog)
+        dialog.check_updates_requested.connect(lambda: self.app_updates_controller.check())
+        dialog.install_update_requested.connect(self.request_app_update)
+        updates = self.app_updates_controller
+        version = updates.current_version
+
+        def show_updates(state: object) -> None:
+            dialog.show_update_state(state, version)  # type: ignore[arg-type]
+
+        updates.state_changed.connect(show_updates)
+        dialog.finished.connect(lambda _result: updates.state_changed.disconnect(show_updates))
+        show_updates(updates.state)
         dialog.accepted.connect(self._after_settings_saved)
         self.settings_dialog = dialog
         dialog.finished.connect(lambda _result: self._forget_dialog("settings_dialog"))
@@ -746,6 +1043,12 @@ class MainWindow(QMainWindow):
             or self.management_controller.busy
             or self.backups_controller.busy
             or self.worlds_controller.busy
+            or self.network_controller.busy
+            or self.players_controller.busy
+            or self.tasks_controller.busy
+            or self.files_controller.busy
+            or self.updates_controller.busy
+            or self.app_updates_controller.state.downloading
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
             or self.page_host.pages
             or self.content_host.pages
@@ -810,6 +1113,129 @@ class MainWindow(QMainWindow):
         self.report_unclean_shutdowns()
         if self._first_run_guide and FirstRunController.should_run(self._services.settings, self._server_count()):
             self.open_first_run()
+        if self._startup_tasks:
+            self._startup_tasks = False
+            self.start_autostart_server()
+            self.app_updates_controller.check_if_due()
+
+    # --- background running, start with Windows and updates (2.1) -------------------------------
+
+    # --- server events: Windows notifications (2.1) -------------------------------
+
+    def event_text(self, event: ServerEvent) -> str:
+        """Return the text of ``event`` in the window's language."""
+        return self._messages.text(f"events.{event.kind.value}", server_id=event.server_id, player=event.player)
+
+    def _publish_status_events(self, snapshot: object) -> None:
+        state = getattr(snapshot, "state", None)
+        if not isinstance(state, ServerState):
+            return
+        point = StatusPoint(state, getattr(snapshot, "active_server_id", None), getattr(snapshot, "last_failure", None))
+        previous, self._status_point = self._status_point, point
+        if previous is None:
+            return
+        if previous.state is not ServerState.RUNNING and state is ServerState.RUNNING:
+            # The player lists cannot be read while the server starts; read them once it runs.
+            self.players_controller.refresh()
+        events = self._services.server_events
+        if events is not None:
+            for event in status_events(previous, point):
+                events.publish(event)
+
+    def _on_server_event(self, event: object) -> None:
+        """Open the port of a server that just started (if set) and show a Windows notification (if wanted)."""
+        if isinstance(event, ServerEvent) and event.kind is EventKind.STARTED:
+            self.network_controller.server_started(event.server_id)
+        settings = self._services.settings
+        if not isinstance(event, ServerEvent) or self.tray is None or settings is None:
+            return
+        if self.isVisible() and self.isActiveWindow():
+            return  # the window shows it already
+        current = settings.current
+        wanted = {
+            EventKind.STARTED: current.notify_server,
+            EventKind.STOPPED: current.notify_server,
+            EventKind.CRASHED: current.notify_server,
+            EventKind.PLAYER_JOINED: current.notify_players,
+            EventKind.PLAYER_LEFT: current.notify_players,
+            EventKind.LAGGING: current.notify_lag,
+        }
+        if wanted.get(event.kind, False):
+            self.tray.message(APP_NAME, self.event_text(event))
+
+    def start_autostart_server(self) -> bool:
+        """Start the server chosen in Settings › Background; return whether a start began."""
+        settings = self._services.settings
+        server_id = settings.current.autostart_server if settings is not None else None
+        if server_id is None or not self._services.can_run_servers:
+            return False
+        known = {row.server_id for row in self.server_list_controller.state.servers}
+        if server_id not in known:
+            return False
+        self.server_list_controller.select(server_id)
+        if not self.dashboard_controller.state.can_start:
+            return False
+        self.dashboard_controller.start()
+        return True
+
+    def show_from_tray(self) -> None:
+        """Bring the window back from the notification area."""
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def request_exit(self) -> None:
+        """Exit MCServer (from the tray): the usual stop-and-confirm path, without hiding to the tray."""
+        self._quitting = True
+        self.show_from_tray()
+        self.close()
+        if self.isVisible():
+            self._quitting = False  # the user kept MCServer open (or a stop is still running)
+
+    def _keep_running_in_tray(self) -> bool:
+        settings = self._services.settings
+        return (
+            not self._quitting
+            and self.tray is not None
+            and settings is not None
+            and settings.current.close_to_tray
+            and self.dashboard_controller.active_server_id is not None
+        )
+
+    def _on_app_update_found(self, release: object) -> None:
+        version = getattr(release, "version", "")
+        self.notify(UserMessage("updates.app.found", {"version": version}), "info")
+        if self.tray is not None and not self.isVisible():
+            self.tray.message(APP_NAME, self._messages.text("updates.app.found", version=version))
+
+    def request_app_update(self) -> None:
+        """Download the newer MCServer (or open its page when it cannot be verified)."""
+        release = self.app_updates_controller.state.release
+        if release is None:
+            return
+        if not release.installable:
+            QDesktopServices.openUrl(QUrl(release.page_url))
+            return
+        self.app_updates_controller.download()
+
+    def _on_app_update_downloaded(self, installer: str) -> None:
+        text = self._messages.text
+        answer = ask(
+            self,
+            text("updates.app.install.title"),
+            text("updates.app.install.text"),
+            [
+                Choice("later", text("updates.app.install.later")),
+                Choice("install", text("updates.app.install.now"), "primary"),
+            ],
+            default="install",
+        )
+        if answer != "install":
+            return
+        if QProcess.startDetached(installer, []):
+            self.request_exit()
+        else:
+            self.notify(UserMessage("updates.app.install.failed", {"path": installer}), "error")
 
     # --- first-run guide (M4-GUI-08) ---------------------------------------------------------
 
@@ -1023,6 +1449,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop a running server (after confirmation) before closing; release GUI resources."""
+        if self._keep_running_in_tray() and self.tray is not None:
+            event.ignore()
+            self.hide()
+            if not self._tray_told:
+                self._tray_told = True
+                running = self.dashboard_controller.active_server_id or ""
+                self.tray.message(APP_NAME, self._messages.text("tray.still_running", server_id=running))
+            return
         if not self.page_host.dismiss_all() or not self.content_host.dismiss_all():
             event.ignore()
             self.notify(UserMessage("exit.wait_for_operation"), "notice")
@@ -1033,6 +1467,12 @@ class MainWindow(QMainWindow):
             or self.management_controller.busy
             or self.backups_controller.busy
             or self.worlds_controller.busy
+            or self.network_controller.busy
+            or self.players_controller.busy
+            or self.tasks_controller.busy
+            or self.files_controller.busy
+            or self.updates_controller.busy
+            or self.app_updates_controller.state.downloading
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
         ):
             event.ignore()
@@ -1052,9 +1492,15 @@ class MainWindow(QMainWindow):
         if self._torn_down:
             return
         self._torn_down = True
+        if self._unsubscribe_events is not None:
+            self._unsubscribe_events()
+            self._unsubscribe_events = None
+        if self.tray is not None:
+            self.tray.hide()  # a rebuilt window (language change) brings its own icon
         if self.poller is not None:
             self.poller.stop()
         self.metrics_timer.stop()
         self.backup_timer.stop()
+        self.task_timer.stop()
         self.console_controller.close()
         self.background.dispose()

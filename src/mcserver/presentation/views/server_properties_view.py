@@ -271,6 +271,11 @@ class ServerPropertiesView(QFrame):
         texts.setSpacing(1)
         texts.addWidget(label)
         texts.addWidget(technical)
+        if self._messages.has(f"properties.tip.{key}"):
+            tip = QLabel(self._messages.text(f"properties.tip.{key}"), cell)
+            tip.setObjectName("fieldHint")
+            tip.setWordWrap(True)
+            texts.addWidget(tip)
         texts.addWidget(error)
         line = QHBoxLayout(cell)
         line.setContentsMargins(16, 9, 16, 9)
