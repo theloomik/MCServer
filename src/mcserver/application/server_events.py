@@ -2,7 +2,7 @@
 
 Start, stop and crash come from the coordinator's status; joins, leaves and lag from console lines
 (nothing is sent to the server to find them). ``ServerEvents`` hands each event to its listeners,
-which may run on any thread: the GUI moves them to its own thread, Discord sends in the background.
+which may run on any thread: the GUI moves them to its own thread.
 """
 
 from __future__ import annotations

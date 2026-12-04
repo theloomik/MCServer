@@ -9,7 +9,6 @@ from types import TracebackType
 from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
-from mcserver.application.discord import DiscordNotifier
 from mcserver.application.errors import ServerStopTimedOut
 from mcserver.application.jar_updates import JarUpdates
 from mcserver.application.java_setup import JavaSetup
@@ -27,7 +26,7 @@ from mcserver.application.server_coordinator import (
     ServerCoordinator,
 )
 from mcserver.application.server_creation import ServerCreation
-from mcserver.application.server_events import ServerEvent, ServerEvents
+from mcserver.application.server_events import ServerEvents
 from mcserver.application.server_health import ServerHealth
 from mcserver.application.server_management import ServerManagement
 from mcserver.application.server_metrics import ServerMetrics
@@ -38,7 +37,6 @@ from mcserver.application.server_tasks import ServerTasks
 from mcserver.application.server_text_files import ServerTextFiles
 from mcserver.application.settings import SettingsService
 from mcserver.application.worlds import WorldService
-from mcserver.infrastructure.discord_webhook import DiscordWebhookSender, FileDiscordSettings
 from mcserver.infrastructure.internet_check import WebInternetCheck
 from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
@@ -135,9 +133,7 @@ class ServerRuntime:
     jar_updates: JarUpdates | None = None
     """Newer Paper and Purpur builds, installed after a backup."""
     server_events: ServerEvents | None = None
-    """Starts, stops, crashes, joins, leaves and lag, for notifications and Discord."""
-    discord: DiscordNotifier | None = None
-    """Per-server Discord webhook messages (opt-in)."""
+    """Starts, stops, crashes, joins, leaves and lag, for notifications."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -226,8 +222,6 @@ def build_server_runtime(
     output.subscribe(player_sessions.on_line, replay=False)
     server_events = ServerEvents()
     output.subscribe(server_events.on_line, replay=False)
-    discord = DiscordNotifier(FileDiscordSettings(folders), DiscordWebhookSender(), _plain_event_text)
-    server_events.subscribe(discord.on_event)
     address = ServerAddressLookup(properties, lan_ipv4_address)
     jar_catalog = _jar_catalog(servers_directory)
     return ServerRuntime(
@@ -267,14 +261,7 @@ def build_server_runtime(
             lambda: coordinator.active_server_id,
         ),
         server_events=server_events,
-        discord=discord,
     )
-
-
-def _plain_event_text(event: ServerEvent) -> str:
-    """English text for Discord until the GUI sets its own language."""
-    player = f" {event.player}" if event.player else ""
-    return f"{event.server_id}: {event.kind.value.replace('_', ' ')}{player}"
 
 
 def _jar_catalog(servers_directory: Path) -> ServerJarCatalog:
