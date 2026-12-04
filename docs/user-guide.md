@@ -265,12 +265,20 @@ Open **Settings** at the bottom left (Ctrl+,).
 - **Servers** — open the servers folder; **Stop timeout** (how long Stop waits before Kill is
   offered); **Startup timeout** (how long a start may take); **Restart a server automatically
   after a crash** (at most 3 times in 10 minutes; a server you stopped yourself is never restarted).
+- **Background** — *Keep running when the window is closed*: while a server runs, closing the window
+  leaves MCServer in the notification area (by the clock); right-click its icon to open MCServer,
+  stop the server or exit. *Start with Windows* (installed MCServer only) starts it there when you
+  sign in, and *Start a server when MCServer opens* starts the server you choose, so it is up whenever
+  the PC is on.
+- **Updates** — once a day MCServer asks GitHub for the latest release (turn it off here). *Check now*
+  asks at once; when a newer version exists, *Download and install* downloads the installer, checks
+  it against the SHA-256 GitHub lists, and runs it after you agree (MCServer closes; a running server
+  is stopped first). Your servers and settings stay.
 - **Help** — the setup guide, **MCServer log** (opens the folder with MCServer's own log) and
   **About MCServer** (version and project page).
 
 Keyboard shortcuts: Ctrl+N new server · Ctrl+R start · Ctrl+, settings · F5 refresh the list ·
 Ctrl+1…8 tabs · Ctrl+L server list · Ctrl+K console.
-
 ## Where your files are
 
 Everything you create lives in your user profile, never in the program folder:

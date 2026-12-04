@@ -9,7 +9,7 @@ from enum import Enum
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QLocale, QObject, QProcess, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mcserver import APP_NAME
 from mcserver.application.backups import BackupInfo
 from mcserver.application.errors import JavaNotFound, JavaVersionTooOld
 from mcserver.application.ports import StartOptions
@@ -36,6 +37,7 @@ from mcserver.domain.server_configuration import ServerConfiguration
 from mcserver.presentation import appearance, theme
 from mcserver.presentation.adapters.output_bridge import OutputBridge
 from mcserver.presentation.adapters.status_poller import StatusPoller
+from mcserver.presentation.controllers.app_updates import AppUpdatesController
 from mcserver.presentation.controllers.backups import BackupsController
 from mcserver.presentation.controllers.console import ConsoleController
 from mcserver.presentation.controllers.files import FilesController
@@ -69,6 +71,7 @@ from mcserver.presentation.errors import UserMessage, describe_error, render_mes
 from mcserver.presentation.i18n import Messages, resolve_language
 from mcserver.presentation.notifications import NotificationCenter
 from mcserver.presentation.services import PresentationServices
+from mcserver.presentation.tray import ServerTray, tray_available
 from mcserver.presentation.views.backups_view import BackupsView, format_created_at
 from mcserver.presentation.views.files_view import FilesView
 from mcserver.presentation.views.modal_host import ModalHost
@@ -157,6 +160,8 @@ class MainWindow(QMainWindow):
         player_dialogs: PlayerDialogs | None = None,
         task_dialogs: TaskDialogs | None = None,
         first_run_guide: bool = False,
+        startup_tasks: bool = False,
+        tray_factory: Callable[[Messages, QObject], ServerTray | None] | None = None,
     ) -> None:
         """Build the window from already-created services and messages, then load the servers.
 
@@ -183,6 +188,10 @@ class MainWindow(QMainWindow):
         self._task_dialogs = task_dialogs or QtTaskDialogs(self, messages)
         self.create_dialog: CreateServerDialog | None = None
         self._first_run_guide = first_run_guide
+        self._startup_tasks = startup_tasks
+        """Only the first window of a session starts the chosen server and checks for updates."""
+        self._quitting = False
+        self._tray_told = False
         self.first_run_controller: FirstRunController | None = None
         self.first_run_dialog: FirstRunDialog | None = None
         self.edit_dialog: EditServerDialog | None = None
@@ -221,6 +230,9 @@ class MainWindow(QMainWindow):
         self.tasks_controller = TasksController(services.tasks, self.background, self)
         self.files_controller = FilesController(services.text_files, self.background, self)
         self.updates_controller = JarUpdatesController(services.jar_updates, self.background, self)
+        self.app_updates_controller = AppUpdatesController(services.app_updates, self.background, self)
+        make_tray = tray_factory or (lambda text, parent: ServerTray(text, parent) if tray_available() else None)
+        self.tray: ServerTray | None = make_tray(messages, self)
         self.players_controller = PlayersController(services.players, services.player_sessions, self.background, self)
         self.jar_catalog_controller = (
             JarCatalogController(services.jar_catalog, self.background, self) if services.jar_catalog else None
@@ -452,6 +464,13 @@ class MainWindow(QMainWindow):
             self.tasks_view.add_requested.connect(self.request_add_task)
             self.tasks_view.remove_requested.connect(self.request_remove_task)
             self.tasks_view.toggle_requested.connect(tasks.set_enabled)
+        if self.tray is not None:
+            self.tray.open_requested.connect(self.show_from_tray)
+            self.tray.stop_requested.connect(lambda: self.dashboard_controller.stop_active())
+            self.tray.exit_requested.connect(self.request_exit)
+            self.tray.show()
+        self.app_updates_controller.found.connect(self._on_app_update_found)
+        self.app_updates_controller.downloaded.connect(self._on_app_update_downloaded)
         updates = self.updates_controller
         updates.state_changed.connect(self._show_update)
         updates.finished.connect(self.notify)
@@ -633,6 +652,8 @@ class MainWindow(QMainWindow):
         self.network_controller.set_active_server(active)
         self.players_controller.set_active_server(active)
         self.files_controller.set_active_server(active)
+        if self.tray is not None:
+            self.tray.show_status(active)
 
     def _on_properties_state(self, state: object) -> None:
         message = getattr(state, "message", None)
@@ -965,9 +986,25 @@ class MainWindow(QMainWindow):
             self._messages,
             self,
             open_folder=self._open_folder,
+            server_choices=[
+                (row.server_id, row.configuration.name) for row in self.server_list_controller.state.servers
+            ],
+            launch_at_login=self._services.launch_at_login,
+            updates_available=self.app_updates_controller.available,
         )
         dialog.setup_guide_requested.connect(self.open_first_run)
         dialog.about_requested.connect(self.open_about_dialog)
+        dialog.check_updates_requested.connect(lambda: self.app_updates_controller.check())
+        dialog.install_update_requested.connect(self.request_app_update)
+        updates = self.app_updates_controller
+        version = updates.current_version
+
+        def show_updates(state: object) -> None:
+            dialog.show_update_state(state, version)  # type: ignore[arg-type]
+
+        updates.state_changed.connect(show_updates)
+        dialog.finished.connect(lambda _result: updates.state_changed.disconnect(show_updates))
+        show_updates(updates.state)
         dialog.accepted.connect(self._after_settings_saved)
         self.settings_dialog = dialog
         dialog.finished.connect(lambda _result: self._forget_dialog("settings_dialog"))
@@ -994,6 +1031,7 @@ class MainWindow(QMainWindow):
             or self.tasks_controller.busy
             or self.files_controller.busy
             or self.updates_controller.busy
+            or self.app_updates_controller.state.downloading
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
             or self.page_host.pages
             or self.content_host.pages
@@ -1058,6 +1096,86 @@ class MainWindow(QMainWindow):
         self.report_unclean_shutdowns()
         if self._first_run_guide and FirstRunController.should_run(self._services.settings, self._server_count()):
             self.open_first_run()
+        if self._startup_tasks:
+            self._startup_tasks = False
+            self.start_autostart_server()
+            self.app_updates_controller.check_if_due()
+
+    # --- background running, start with Windows and updates (2.1) -------------------------------
+
+    def start_autostart_server(self) -> bool:
+        """Start the server chosen in Settings › Background; return whether a start began."""
+        settings = self._services.settings
+        server_id = settings.current.autostart_server if settings is not None else None
+        if server_id is None or not self._services.can_run_servers:
+            return False
+        known = {row.server_id for row in self.server_list_controller.state.servers}
+        if server_id not in known:
+            return False
+        self.server_list_controller.select(server_id)
+        if not self.dashboard_controller.state.can_start:
+            return False
+        self.dashboard_controller.start()
+        return True
+
+    def show_from_tray(self) -> None:
+        """Bring the window back from the notification area."""
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def request_exit(self) -> None:
+        """Exit MCServer (from the tray): the usual stop-and-confirm path, without hiding to the tray."""
+        self._quitting = True
+        self.show_from_tray()
+        self.close()
+        if self.isVisible():
+            self._quitting = False  # the user kept MCServer open (or a stop is still running)
+
+    def _keep_running_in_tray(self) -> bool:
+        settings = self._services.settings
+        return (
+            not self._quitting
+            and self.tray is not None
+            and settings is not None
+            and settings.current.close_to_tray
+            and self.dashboard_controller.active_server_id is not None
+        )
+
+    def _on_app_update_found(self, release: object) -> None:
+        version = getattr(release, "version", "")
+        self.notify(UserMessage("updates.app.found", {"version": version}), "info")
+        if self.tray is not None and not self.isVisible():
+            self.tray.message(APP_NAME, self._messages.text("updates.app.found", version=version))
+
+    def request_app_update(self) -> None:
+        """Download the newer MCServer (or open its page when it cannot be verified)."""
+        release = self.app_updates_controller.state.release
+        if release is None:
+            return
+        if not release.installable:
+            QDesktopServices.openUrl(QUrl(release.page_url))
+            return
+        self.app_updates_controller.download()
+
+    def _on_app_update_downloaded(self, installer: str) -> None:
+        text = self._messages.text
+        answer = ask(
+            self,
+            text("updates.app.install.title"),
+            text("updates.app.install.text"),
+            [
+                Choice("later", text("updates.app.install.later")),
+                Choice("install", text("updates.app.install.now"), "primary"),
+            ],
+            default="install",
+        )
+        if answer != "install":
+            return
+        if QProcess.startDetached(installer, []):
+            self.request_exit()
+        else:
+            self.notify(UserMessage("updates.app.install.failed", {"path": installer}), "error")
 
     # --- first-run guide (M4-GUI-08) ---------------------------------------------------------
 
@@ -1271,6 +1389,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop a running server (after confirmation) before closing; release GUI resources."""
+        if self._keep_running_in_tray() and self.tray is not None:
+            event.ignore()
+            self.hide()
+            if not self._tray_told:
+                self._tray_told = True
+                running = self.dashboard_controller.active_server_id or ""
+                self.tray.message(APP_NAME, self._messages.text("tray.still_running", server_id=running))
+            return
         if not self.page_host.dismiss_all() or not self.content_host.dismiss_all():
             event.ignore()
             self.notify(UserMessage("exit.wait_for_operation"), "notice")
@@ -1286,6 +1412,7 @@ class MainWindow(QMainWindow):
             or self.tasks_controller.busy
             or self.files_controller.busy
             or self.updates_controller.busy
+            or self.app_updates_controller.state.downloading
             or (self.jar_catalog_controller is not None and self.jar_catalog_controller.state.busy)
         ):
             event.ignore()
