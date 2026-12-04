@@ -270,6 +270,9 @@ Open **Settings** at the bottom left (Ctrl+,).
   stop the server or exit. *Start with Windows* (installed MCServer only) starts it there when you
   sign in, and *Start a server when MCServer opens* starts the server you choose, so it is up whenever
   the PC is on.
+- **Notifications** — Windows notifications while MCServer is in the background: when a server
+  starts, stops or crashes, when players join or leave (off by default) and when a server lags
+  (it reports that it can't keep up; at most every 10 minutes).
 - **Updates** — once a day MCServer asks GitHub for the latest release (turn it off here). *Check now*
   asks at once; when a newer version exists, *Download and install* downloads the installer, checks
   it against the SHA-256 GitHub lists, and runs it after you agree (MCServer closes; a running server

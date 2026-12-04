@@ -172,6 +172,20 @@ class SettingsDialog(FormDialog):
         self.autostart_combo.setCurrentIndex(max(0, self.autostart_combo.findData(settings.autostart_server)))
         self._row(background, "settings.autostart.label", "settings.autostart.hint", self.autostart_combo)
 
+        # Notifications
+        notifications = self._section("settings.section.notifications", "info")
+        self.notify_server_check = QCheckBox()
+        self.notify_server_check.setChecked(settings.notify_server)
+        self._row(
+            notifications, "settings.notify.server.label", "settings.notify.server.hint", self.notify_server_check
+        )
+        self.notify_players_check = QCheckBox()
+        self.notify_players_check.setChecked(settings.notify_players)
+        self._row(notifications, "settings.notify.players.label", None, self.notify_players_check)
+        self.notify_lag_check = QCheckBox()
+        self.notify_lag_check.setChecked(settings.notify_lag)
+        self._row(notifications, "settings.notify.lag.label", "settings.notify.lag.hint", self.notify_lag_check)
+
         # Updates
         updates = self._section("settings.section.updates", "download")
         self.update_check = QCheckBox()
@@ -317,6 +331,9 @@ class SettingsDialog(FormDialog):
             close_to_tray=self.tray_check.isChecked(),
             autostart_server=self.autostart_combo.currentData(),
             check_for_updates=self.update_check.isChecked(),
+            notify_server=self.notify_server_check.isChecked(),
+            notify_players=self.notify_players_check.isChecked(),
+            notify_lag=self.notify_lag_check.isChecked(),
         )
         if error is not None:
             self.show_error(render_message(self._messages, error))

@@ -21,6 +21,7 @@ from mcserver.application.server_adoption import ServerAdoption
 from mcserver.application.server_catalog import ServerJarCatalog
 from mcserver.application.server_coordinator import ServerCoordinator
 from mcserver.application.server_creation import ServerCreation
+from mcserver.application.server_events import ServerEvents
 from mcserver.application.server_health import ServerHealth
 from mcserver.application.server_management import ServerManagement
 from mcserver.application.server_metrics import ServerMetrics
@@ -75,6 +76,7 @@ class PresentationServices:
         jar_updates: JarUpdates | None = None,
         app_updates: AppUpdates | None = None,
         launch_at_login: LaunchAtLogin | None = None,
+        server_events: ServerEvents | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -131,6 +133,8 @@ class PresentationServices:
         """Newer versions of MCServer itself."""
         self.launch_at_login = launch_at_login
         """The "start with Windows" entry."""
+        self.server_events = server_events
+        """Server events for notifications."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer

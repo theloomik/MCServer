@@ -779,5 +779,17 @@
   "updates.app.install.later": "Пізніше",
   "updates.app.install.failed": "Не вдалося запустити інсталятор. Запустіть його самі: {path}",
   "errors.app_update": "Оновлення не вдалося: {reason}.",
-  "errors.launch_at_login": "Не вдалося змінити запуск разом з Windows: {reason}."
+  "errors.launch_at_login": "Не вдалося змінити запуск разом з Windows: {reason}.",
+  "events.started": "🟢 {server_id} працює.",
+  "events.stopped": "⚪ {server_id} зупинено.",
+  "events.crashed": "🔴 {server_id} аварійно завершився.",
+  "events.player_joined": "➡️ {player} зайшов на {server_id}.",
+  "events.player_left": "⬅️ {player} вийшов із {server_id}.",
+  "events.lagging": "🐢 {server_id} не встигає (лагає).",
+  "settings.section.notifications": "Сповіщення",
+  "settings.notify.server.label": "Коли сервер запускається, зупиняється або падає",
+  "settings.notify.server.hint": "Сповіщення Windows, поки MCServer у фоні (у вікні це й так видно).",
+  "settings.notify.players.label": "Коли гравці заходять або виходять",
+  "settings.notify.lag.label": "Коли сервер лагає",
+  "settings.notify.lag.hint": "Коли сервер повідомляє, що не встигає; не частіше ніж раз на 10 хвилин."
 }

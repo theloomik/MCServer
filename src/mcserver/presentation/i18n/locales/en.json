@@ -773,5 +773,17 @@
   "updates.app.install.later": "Later",
   "updates.app.install.failed": "The installer could not be started. You can run it yourself: {path}",
   "errors.app_update": "The update did not work: {reason}.",
-  "errors.launch_at_login": "Start with Windows could not be changed: {reason}."
+  "errors.launch_at_login": "Start with Windows could not be changed: {reason}.",
+  "events.started": "🟢 {server_id} is running.",
+  "events.stopped": "⚪ {server_id} stopped.",
+  "events.crashed": "🔴 {server_id} crashed.",
+  "events.player_joined": "➡️ {player} joined {server_id}.",
+  "events.player_left": "⬅️ {player} left {server_id}.",
+  "events.lagging": "🐢 {server_id} can't keep up (it is lagging).",
+  "settings.section.notifications": "Notifications",
+  "settings.notify.server.label": "When a server starts, stops or crashes",
+  "settings.notify.server.hint": "Windows notifications while MCServer is in the background (the window shows these itself).",
+  "settings.notify.players.label": "When players join or leave",
+  "settings.notify.lag.label": "When a server lags",
+  "settings.notify.lag.hint": "When the server reports that it can't keep up; at most every 10 minutes."
 }
