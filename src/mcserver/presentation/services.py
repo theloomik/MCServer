@@ -9,6 +9,8 @@ from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
 from mcserver.application.java_setup import JavaSetup
+from mcserver.application.player_stats import PlayerSessions
+from mcserver.application.players import PlayerManagement
 from mcserver.application.public_access import PublicAccess
 from mcserver.application.server_activity import ServerActivity
 from mcserver.application.server_address import ServerAddressLookup
@@ -61,6 +63,8 @@ class PresentationServices:
         jar_catalog: ServerJarCatalog | None = None,
         system_memory_mb: int | None = None,
         public_access: PublicAccess | None = None,
+        players: PlayerManagement | None = None,
+        player_sessions: PlayerSessions | None = None,
     ) -> None:
         """Hold the services; ``closer`` releases backend resources on shutdown."""
         self.servers_root = servers_root
@@ -103,6 +107,10 @@ class PresentationServices:
         """Official server JARs to download."""
         self.public_access = public_access
         """Opening the server port on the router and checking it from the internet."""
+        self.players = players
+        """Whitelist, operators, bans and kicks."""
+        self.player_sessions = player_sessions
+        """Play-time statistics from join and leave lines."""
         self.crashed = False
         """Set when an unhandled exception ends the application (the graceful stop was already tried)."""
         self._closer = closer

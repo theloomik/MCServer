@@ -87,4 +87,73 @@ class Sparkline(QWidget):
         painter.end()
 
 
-__all__ = ["CHART_HEIGHT", "Sparkline"]
+class DayBars(QWidget):
+    """One bar per day (oldest on the left), for the most players online at once."""
+
+    BAR_AREA_HEIGHT = 64
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Start empty."""
+        super().__init__(parent)
+        self.setObjectName("dayBars")
+        self.values: tuple[int, ...] = ()
+        self.labels: tuple[str, ...] = ()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(self.BAR_AREA_HEIGHT + 18)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        """Prefer a wide, low chart."""
+        return QSize(320, self.BAR_AREA_HEIGHT + 18)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        """Shrink with the card."""
+        return QSize(120, self.BAR_AREA_HEIGHT + 18)
+
+    def set_days(self, values: Sequence[int], labels: Sequence[str], description: str) -> None:
+        """Show ``values`` with a short ``labels`` entry (day of month) under each bar."""
+        self.values = tuple(max(0, value) for value in values)
+        self.labels = tuple(labels)
+        self.setAccessibleDescription(description)
+        self.setToolTip(description)
+        self.update()
+
+    def bar_rects(self) -> list[QRectF]:
+        """Return the rectangle of each bar (zero height for a day without players)."""
+        if not self.values:
+            return []
+        maximum = max(max(self.values), 1)
+        slot = self.width() / len(self.values)
+        width = max(2.0, slot * 0.62)
+        bottom = float(self.BAR_AREA_HEIGHT)
+        rects = []
+        for index, value in enumerate(self.values):
+            height = (bottom - 4) * value / maximum
+            left = slot * index + (slot - width) / 2
+            rects.append(QRectF(left, bottom - height, width, height))
+        return rects
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
+        """Draw the baseline, the bars and the day labels."""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bottom = float(self.BAR_AREA_HEIGHT)
+        painter.setPen(QPen(QColor(theme.BORDER), 1))
+        painter.drawLine(QPointF(0, bottom + 0.5), QPointF(self.width(), bottom + 0.5))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme.ACCENT))
+        for rect in self.bar_rects():
+            if rect.height() > 0:
+                painter.drawRoundedRect(rect, 2, 2)
+        painter.setPen(QColor(theme.TEXT_MUTED))
+        font = painter.font()
+        font.setPointSizeF(max(6.5, font.pointSizeF() - 2))
+        painter.setFont(font)
+        slot = self.width() / max(1, len(self.labels))
+        for index, label in enumerate(self.labels):
+            if len(self.labels) > 10 and index % 2:
+                continue  # every other day on narrow charts
+            painter.drawText(QRectF(slot * index, bottom + 2, slot, 16), int(Qt.AlignmentFlag.AlignHCenter), label)
+        painter.end()
+
+
+__all__ = ["CHART_HEIGHT", "DayBars", "Sparkline"]

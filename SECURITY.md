@@ -18,6 +18,10 @@ Only the latest release gets security fixes.
 - **Network:** besides those downloads, MCServer contacts nothing on the internet unless you ask it
   to on the **Network** tab. It sends no analytics or telemetry. The "Players connect to" address is
   read from this PC; nothing is sent to find it.
+- **Players tab:** when you add a player to a list of a *stopped* online-mode server, MCServer asks
+  api.mojang.com for that player's account ID; the request carries only the name you typed. Join
+  and leave times are kept for the statistics in `.mcserver/sessions.jsonl` inside the server folder,
+  on this PC only.
 - **Opening a port (Network tab):** **Open port** asks your router, over UPnP on the local network
   only, to forward the server's TCP port to this PC. From then on anyone on the internet who knows
   your address can reach that port and try to join, so keep online mode on and consider a whitelist.
