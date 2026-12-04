@@ -10,6 +10,7 @@ from mcserver.application.auto_restart import AutoRestartPolicy
 from mcserver.application.backup_schedule import ScheduledBackups
 from mcserver.application.backups import BackupService
 from mcserver.application.errors import ServerStopTimedOut
+from mcserver.application.jar_updates import JarUpdates
 from mcserver.application.java_setup import JavaSetup
 from mcserver.application.player_stats import PlayerSessions
 from mcserver.application.players import PlayerManagement
@@ -39,11 +40,20 @@ from mcserver.infrastructure.internet_check import WebInternetCheck
 from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
 from mcserver.infrastructure.mojang_profiles import MojangProfiles
+from mcserver.infrastructure.neoforge_installer import NeoForgeInstaller
 from mcserver.infrastructure.network import lan_ipv4_address
 from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog
 from mcserver.infrastructure.psutil_metrics import PsutilProcessMetrics
 from mcserver.infrastructure.recycle_bin import RecycleBinServerFilesRemover
-from mcserver.infrastructure.server_catalog_http import DownloadCache, HttpClient, MojangCatalog, PaperCatalog
+from mcserver.infrastructure.server_catalog_http import (
+    DownloadCache,
+    FabricCatalog,
+    HttpClient,
+    MojangCatalog,
+    NeoForgeCatalog,
+    PaperCatalog,
+    PurpurCatalog,
+)
 from mcserver.infrastructure.server_configuration import (
     ConfiguredServerRunnerFactory,
     LegacyServerConfigurationRepository,
@@ -119,6 +129,8 @@ class ServerRuntime:
     """Scheduled restarts and commands of each server."""
     text_files: ServerTextFiles | None = None
     """Logs, crash reports and config files of each server."""
+    jar_updates: JarUpdates | None = None
+    """Newer Paper and Purpur builds, installed after a backup."""
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the active server gracefully, then end output delivery; never kills (ADR 0006).
@@ -206,13 +218,16 @@ def build_server_runtime(
     player_sessions = PlayerSessions(FileSessionLog(folders))
     output.subscribe(player_sessions.on_line, replay=False)
     address = ServerAddressLookup(properties, lan_ipv4_address)
+    jar_catalog = _jar_catalog(servers_directory)
     return ServerRuntime(
         coordinator=coordinator,
         output=output,
         configurations=configurations,
         management=management,
         provisioning=provisioning,
-        server_creation=ServerCreation(management, provisioning),
+        server_creation=ServerCreation(
+            management, provisioning, {ServerType.NEOFORGE.value: NeoForgeInstaller(servers_directory, resolver)}
+        ),
         java=JavaSetup(resolver),
         health=ServerHealth(markers),
         settings=settings,
@@ -221,7 +236,7 @@ def build_server_runtime(
         metrics=ServerMetrics(coordinator, PsutilProcessMetrics(), configurations, monotonic),
         backups=backups,
         scheduled_backups=ScheduledBackups(backup_store, backups, coordinator),
-        jar_catalog=_jar_catalog(servers_directory),
+        jar_catalog=jar_catalog,
         worlds=WorldService(
             configurations, LocalWorldStore(servers_directory), properties, lambda: coordinator.active_server_id
         ),
@@ -233,6 +248,13 @@ def build_server_runtime(
         player_sessions=player_sessions,
         tasks=ServerTasks(FileTaskStore(folders)),
         text_files=ServerTextFiles(LocalTextFiles(folders), lambda: coordinator.active_server_id),
+        jar_updates=JarUpdates(
+            management,
+            jar_catalog,
+            backups,
+            LocalServerFilesystem(servers_directory).install_jar,
+            lambda: coordinator.active_server_id,
+        ),
     )
 
 
@@ -241,6 +263,9 @@ def _jar_catalog(servers_directory: Path) -> ServerJarCatalog:
     sources: dict[ServerType, CatalogSource] = {
         ServerType.PAPER: PaperCatalog(client),
         ServerType.VANILLA: MojangCatalog(client),
+        ServerType.PURPUR: PurpurCatalog(client),
+        ServerType.FABRIC: FabricCatalog(client),
+        ServerType.NEOFORGE: NeoForgeCatalog(client),
     }
     return ServerJarCatalog(sources, DownloadCache(servers_directory, client))
 

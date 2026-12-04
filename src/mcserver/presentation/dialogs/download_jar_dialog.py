@@ -14,12 +14,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mcserver.application.server_catalog import ServerType
+from mcserver.application.server_catalog import ServerDownload, ServerType
 from mcserver.presentation.controllers.jar_catalog import CatalogState, JarCatalogController
 from mcserver.presentation.dialogs.form import FormDialog, primary_button, secondary_button
 from mcserver.presentation.errors import render_message
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.progress_panel import ProgressPanel
+
+DOWNLOAD_TYPES = (ServerType.PAPER, ServerType.VANILLA, ServerType.PURPUR, ServerType.FABRIC, ServerType.NEOFORGE)
+"""In the order offered: Paper first (fast, plugins), then the others."""
 
 
 class DownloadJarDialog(FormDialog):
@@ -31,9 +34,11 @@ class DownloadJarDialog(FormDialog):
         self._controller = controller
         self._messages = messages
         self.path: str | None = None
+        self.download: ServerDownload | None = None
+        """What was downloaded (type, version, installer), set with ``path``."""
 
         self.type_combo = QComboBox()
-        for server_type in (ServerType.PAPER, ServerType.VANILLA):
+        for server_type in DOWNLOAD_TYPES:
             self.type_combo.addItem(messages.text(f"catalog.type.{server_type.value}"), server_type.value)
         self.type_combo.currentIndexChanged.connect(self._on_type)
         self.unstable_check = QCheckBox(messages.text("catalog.unstable"))
@@ -132,6 +137,9 @@ class DownloadJarDialog(FormDialog):
         size = f"{download.size_bytes / (1024 * 1024):.0f}" if download.size_bytes else "?"
         java = text("catalog.java", java=download.java_major) if download.java_major else text("catalog.java_unknown")
         lines = [text("catalog.details", file_name=download.file_name, size=size), java]
+        lines.append(text(f"catalog.about.{download.server_type.value}"))
+        if download.loader_version:
+            lines.append(text("catalog.loader", version=download.loader_version))
         if not download.stable:
             lines.append(text("catalog.experimental_build"))
         if state.cancelling:
@@ -143,6 +151,7 @@ class DownloadJarDialog(FormDialog):
 
     def _on_downloaded(self, path: str) -> None:
         self.path = path
+        self.download = self._controller.state.download
         self.accept()
 
     def reject(self) -> None:

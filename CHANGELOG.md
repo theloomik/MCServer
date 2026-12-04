@@ -17,6 +17,12 @@
   of the previous version, saved only while the server is stopped.
 - **Console** — find with Ctrl+F (every match highlighted), command suggestions with online players'
   names, and player names highlighted in the output.
+- **More server types** — download Purpur, Fabric and NeoForge besides Paper and Vanilla. NeoForge's
+  installer runs by itself in the new server folder.
+- **Templates** when creating a server (*Survival with friends*, *Creative building*, *Weak PC*).
+- **Optimised Java settings** (Aikar's flags) with one tick in **Edit…**, and explanations for the
+  settings that cost the most performance.
+- **Newer Paper and Purpur builds** are offered on the dashboard and installed after a backup.
 - **Network tab: play with friends over the internet** — open the server port on your router in one
   click (UPnP), see the address friends type, check from the internet whether the server can be
   reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind

@@ -11,17 +11,34 @@ from pathlib import PurePath
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from mcserver.domain.server_configuration import MAX_MEMORY_MB, MIN_MEMORY_MB, ServerConfiguration
+from mcserver.domain.server_presets import TEMPLATES, template
 from mcserver.presentation import icons, theme
-from mcserver.presentation.controllers.server_creation import CreationForm, CreationState, ServerCreationController
+from mcserver.presentation.controllers.server_creation import (
+    ChosenJar,
+    CreationForm,
+    CreationState,
+    ServerCreationController,
+)
 from mcserver.presentation.dialogs.form import FormDialog, primary_button, secondary_button
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.memory_slider import MemorySlider
 from mcserver.presentation.views.widgets import WrapRow, button, repolish
 
 JarPicker = Callable[[QWidget], str | None]
+JarDownloader = Callable[[QWidget], ChosenJar | None]
 
 
 def pick_jar_with_system_dialog(messages: Messages) -> JarPicker:
@@ -52,7 +69,7 @@ class CreateServerDialog(FormDialog):
         parent: QWidget | None = None,
         *,
         pick_jar: JarPicker | None = None,
-        download_jar: JarPicker | None = None,
+        download_jar: JarDownloader | None = None,
         system_memory_mb: int | None = None,
     ) -> None:
         """Build the form; ``pick_jar`` replaces the native file dialog in tests."""
@@ -63,6 +80,7 @@ class CreateServerDialog(FormDialog):
         self._pick_jar = pick_jar or pick_jar_with_system_dialog(messages)
         self._download_jar = download_jar
         self._source_jar = ""
+        self._chosen: ChosenJar | None = None
         self._directory_follows_id = True
         self._attempted = False
         self.created_server_id: str | None = None
@@ -152,6 +170,22 @@ class CreateServerDialog(FormDialog):
         software_layout.addLayout(chosen_row)
         focus = self.download_button if self._download_jar is not None else self.browse_button
         self._field("source_jar", "create.source_jar.label", software, "create.source_jar.hint", focus=focus)
+
+        self.template_combo = QComboBox()
+        for preset in TEMPLATES:
+            self.template_combo.addItem(text(f"create.template.{preset.key}"), preset.key)
+        self.template_combo.currentIndexChanged.connect(self._on_template)
+        self.template_combo.setAccessibleName(text("create.template.label"))
+        self.template_hint = QLabel(text("create.template.hint.default"))
+        self.template_hint.setObjectName("fieldHint")
+        self.template_hint.setWordWrap(True)
+        template_box = QWidget()
+        template_layout = QVBoxLayout(template_box)
+        template_layout.setContentsMargins(0, 0, 0, 0)
+        template_layout.setSpacing(4)
+        template_layout.addWidget(self.template_combo)
+        template_layout.addWidget(self.template_hint)
+        self.add_field(text("create.template.label"), template_box)
 
         self.memory_slider = MemorySlider(self._messages, self._system_memory_mb)
         self.memory_slider.changed.connect(lambda _value: self._refresh_validation())
@@ -255,7 +289,18 @@ class CreateServerDialog(FormDialog):
             source_jar=self._source_jar,
             memory_mb=self.memory_mb,
             eula_accepted=self.eula_check.isChecked(),
+            server_type=self._chosen.server_type if self._chosen else None,
+            minecraft_version=self._chosen.minecraft_version if self._chosen else None,
+            installer=self._chosen.installer if self._chosen else False,
+            template=str(self.template_combo.currentData() or "default"),
         )
+
+    def _on_template(self) -> None:
+        chosen = template(str(self.template_combo.currentData() or "default"))
+        self.template_hint.setText(self._messages.text(f"create.template.hint.{chosen.key}"))
+        if chosen.memory_mb is not None:
+            slider = self.memory_slider.slider
+            slider.setValue(min(slider.maximum(), max(slider.minimum(), chosen.memory_mb // 1024)))
 
     def _on_server_id_edited(self, value: str) -> None:
         if self._directory_follows_id:
@@ -268,14 +313,17 @@ class CreateServerDialog(FormDialog):
 
     def _on_download(self) -> None:
         if self._download_jar is not None:
-            self._use_jar(self._download_jar(self))
+            chosen = self._download_jar(self)
+            if chosen is not None:
+                self._use_jar(chosen.path, chosen)
 
     def _on_browse(self) -> None:
         self._use_jar(self._pick_jar(self))
 
-    def _use_jar(self, path: str | None) -> None:
+    def _use_jar(self, path: str | None, chosen: ChosenJar | None = None) -> None:
         if not path:
             return
+        self._chosen = chosen
         self._source_jar = path
         self.jar_edit.setText(PurePath(path).name)
         self.jar_edit.setToolTip(path)
@@ -338,6 +386,7 @@ class CreateServerDialog(FormDialog):
             widget.setEnabled(not busy)
         self.progress.setVisible(busy)
         self.progress_label.setVisible(busy)
+        self.progress_label.setText(self._messages.text("create.installing" if state.installing else "create.progress"))
         self.create_button.setText(self._messages.text("create.submitting" if busy else "create.submit"))
         if state.error is not None:
             self.error_banner.setText(self._messages.text(state.error.key, **state.error.params))

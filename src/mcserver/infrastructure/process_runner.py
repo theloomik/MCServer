@@ -41,6 +41,8 @@ class MinecraftProcessConfig:
     server_jar_path: Path
     working_directory: Path
     server_arguments: tuple[str, ...] = ()
+    arguments_file: Path | None = None
+    """When set, the server starts with ``@<file>`` (NeoForge) instead of ``-jar <server_jar_path>``."""
 
     def __post_init__(self) -> None:
         """Reject empty command components before attempting a process launch."""
@@ -53,13 +55,12 @@ class MinecraftProcessConfig:
 
     def command(self) -> tuple[str, ...]:
         """Build the Java command without invoking a shell."""
-        return (
-            self.java_executable,
-            *self.jvm_arguments,
-            "-jar",
-            str(self.server_jar_path),
-            *self.server_arguments,
+        start = (
+            ("@" + str(self.arguments_file),)
+            if self.arguments_file is not None
+            else ("-jar", str(self.server_jar_path))
         )
+        return (self.java_executable, *self.jvm_arguments, *start, *self.server_arguments)
 
 
 class SubprocessServerRunner:

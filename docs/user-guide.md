@@ -71,6 +71,21 @@ Press **New server** (or Ctrl+N).
 
 Press **Create server**. MCServer creates the folder and copies the JAR; then press **Start**.
 
+**Server types.** *Download…* offers:
+
+- **Paper** — fast, runs Bukkit/Spigot/Paper plugins (the usual choice).
+- **Vanilla** — Mojang's own server.
+- **Purpur** — Paper with more settings; same plugins.
+- **Fabric** — for Fabric mods (put them into `mods`). The small launcher downloads Minecraft and
+  Fabric on the first start.
+- **NeoForge** — for NeoForge mods. The download is an installer: after you press *Create*, MCServer
+  runs it in the new folder (it downloads libraries; a few minutes). Its output is kept in
+  `.mcserver/install.log`.
+
+**Start from** — *Survival with friends* (whitelist on, up to 10 players), *Creative building* or
+*Weak PC* (short view and simulation distance) set useful `server.properties` values and a memory
+suggestion; *Minecraft's defaults* changes nothing.
+
 ## Import an existing server
 
 Already have a server folder? Press **Import server folder…**, choose the folder, then pick its
@@ -148,6 +163,16 @@ its name or its technical key. Rare settings are under **Show more**.
 
 Press **Save**. Changes apply the next time the server starts; MCServer reminds you to restart
 a running server. Values that are not valid are marked and nothing is saved until you fix them.
+
+**Performance.** In **Edit… → Advanced**, *Use optimised Java settings* adds Aikar's widely used
+garbage-collector options (fewer lag spikes, best with 4 GB or more). On the **Properties** tab, view
+distance, simulation distance and max players explain what they cost; lower the simulation distance
+first when the server lags.
+
+**Newer builds.** For Paper and Purpur servers MCServer looks for a newer build of the same Minecraft
+version once per session (it asks PaperMC's or Purpur's API). If there is one, the dashboard offers
+*Update…*: with the server stopped, MCServer makes a backup, downloads and checks the new build and
+switches to it. The previous JAR stays in the folder, so you can switch back in **Edit…**.
 
 ## Worlds
 
