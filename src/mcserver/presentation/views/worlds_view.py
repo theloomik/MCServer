@@ -21,7 +21,7 @@ from mcserver.presentation.controllers.worlds import WorldsState
 from mcserver.presentation.errors import render_message
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.progress_panel import ProgressPanel
-from mcserver.presentation.views.widgets import Banner, button, icon_label, panel_bar
+from mcserver.presentation.views.widgets import Banner, button, panel_bar
 
 COLUMNS = ("name", "size", "modified", "dimensions")
 
@@ -47,14 +47,15 @@ class WorldsView(QFrame):
         toolbar, bar = panel_bar("top")
         self.current_label = QLabel()
         self.current_label.setObjectName("controlHint")
+        self.current_label.setWordWrap(True)
         self.new_button = button(messages.text("worlds.new"), "secondary", "plus")
         self.new_button.clicked.connect(self.new_requested)
         self.import_folder_button = button(messages.text("worlds.import_folder"), "secondary", "folder")
         self.import_folder_button.clicked.connect(self.import_folder_requested)
         self.import_zip_button = button(messages.text("worlds.import_zip"), "secondary", "import")
         self.import_zip_button.clicked.connect(self.import_zip_requested)
-        bar.addWidget(icon_label("world"))
-        bar.addWidget(self.current_label, 1)
+        # The current world is told below the bar, so the buttons fit a narrow window.
+        bar.addStretch(1)
         bar.addWidget(self.new_button)
         bar.addWidget(self.import_folder_button)
         bar.addWidget(self.import_zip_button)
@@ -71,6 +72,7 @@ class WorldsView(QFrame):
         notices = QVBoxLayout()
         notices.setContentsMargins(16, 12, 16, 4)
         notices.setSpacing(8)
+        notices.addWidget(self.current_label)
         notices.addWidget(self.message_banner)
         notices.addWidget(self.progress)
         notices.addWidget(self.loading_bar)

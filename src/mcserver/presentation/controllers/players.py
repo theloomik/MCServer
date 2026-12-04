@@ -61,6 +61,7 @@ class PlayersController(QObject):
         self._background = background
         self._state = PlayersState()
         self._generation = 0
+        self._load_error: UserMessage | None = None
         self._settle = QTimer(self)
         self._settle.setSingleShot(True)
         self._settle.setInterval(COMMAND_SETTLE_MS)
@@ -172,12 +173,17 @@ class PlayersController(QObject):
         if generation != self._generation or server_id != self._state.server_id:
             return
         overview, statistics = result
-        self._publish(replace(self._state, overview=overview, statistics=statistics, loading=False))
+        state = replace(self._state, overview=overview, statistics=statistics, loading=False)
+        if state.message is not None and state.message is self._load_error:
+            state = replace(state, message=None)  # the lists could not be read before; now they could
+        self._load_error = None
+        self._publish(state)
 
     def _load_failed(self, generation: int, server_id: str, error: BaseException) -> None:
         if generation != self._generation or server_id != self._state.server_id:
             return
-        self._publish(replace(self._state, loading=False, message=describe_error(error), tone="error"))
+        self._load_error = describe_error(error)
+        self._publish(replace(self._state, loading=False, message=self._load_error, tone="error"))
 
     def _publish(self, state: PlayersState) -> None:
         self._state = state

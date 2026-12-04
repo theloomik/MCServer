@@ -1127,13 +1127,18 @@ class MainWindow(QMainWindow):
         return self._messages.text(f"events.{event.kind.value}", server_id=event.server_id, player=event.player)
 
     def _publish_status_events(self, snapshot: object) -> None:
-        events = self._services.server_events
         state = getattr(snapshot, "state", None)
-        if events is None or not isinstance(state, ServerState):
+        if not isinstance(state, ServerState):
             return
         point = StatusPoint(state, getattr(snapshot, "active_server_id", None), getattr(snapshot, "last_failure", None))
         previous, self._status_point = self._status_point, point
-        if previous is not None:
+        if previous is None:
+            return
+        if previous.state is not ServerState.RUNNING and state is ServerState.RUNNING:
+            # The player lists cannot be read while the server starts; read them once it runs.
+            self.players_controller.refresh()
+        events = self._services.server_events
+        if events is not None:
             for event in status_events(previous, point):
                 events.publish(event)
 

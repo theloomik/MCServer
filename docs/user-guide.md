@@ -58,9 +58,10 @@ Press **New server** (or Ctrl+N).
 
 1. **Name** — shown in the server list.
 2. **Server software** — either:
-   - **Download Paper or Vanilla…** — pick the type and Minecraft version. Paper is faster and
-     runs plugins; Vanilla is the unmodified game. Files come only from PaperMC and Mojang and are
-     checked against their published checksums. **Show test versions** lists snapshots and
+   - **Download a server…** — pick the type (Paper, Purpur, Vanilla, Fabric or NeoForge, see
+     below) and Minecraft version. Paper is faster and runs plugins; Vanilla is the unmodified game.
+     Files come only from each project's official site and are checked against their published
+     checksums where the project publishes one. **Show test versions** lists snapshots and
      pre-releases.
    - **Use a JAR file…** — a server JAR you already have. Only run JAR files from sources you trust.
 3. **Memory** — how much RAM the server gets, in whole gigabytes. The slider only goes as high as
@@ -141,6 +142,8 @@ The console on the **Overview** tab shows the server's output live.
 
 The **Players** tab shows who is online, who may join, and who played how long.
 
+<img src="images/players.png" width="760" alt="The Players tab: online now, whitelist, operators and bans">
+
 - **Online now** — while the server runs: select a player to **Kick…**, **Ban…** (with an optional
   reason) or **Make operator**.
 - **Who may join** — **Only players on the whitelist can join** turns the whitelist on or off. The
@@ -212,6 +215,8 @@ and offers to open the backups.
 
 The **Schedule** tab runs things by themselves while MCServer is open and the server is running.
 
+<img src="images/schedule.png" width="760" alt="The Schedule tab with a daily restart and commands">
+
 - **Daily restart…** — the server stops gracefully and starts again at the time you choose (this
   PC's time). Players can be warned in the chat 10, 5 and 1 minutes before.
 - **Command…** — a console command (without the `/`), every day at a time or every few minutes, for
@@ -236,6 +241,8 @@ The **Files** tab shows the server's own files.
 ## Play with friends over the internet
 
 The **Network** tab shows where players connect and helps friends outside your home join.
+
+<img src="images/network.png" width="760" alt="The Network tab: LAN address, opening the port, IPv6 and the tunnel advice">
 
 - **On your network** — players on the same Wi-Fi or network use the LAN address shown here.
 - **Open port** — MCServer asks your router (UPnP) to forward the server's port to this PC and shows

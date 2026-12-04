@@ -27,7 +27,7 @@ body:
     attributes:
       label: MCServer version
       description: Settings → Help → About MCServer.
-      placeholder: 2.0.0
+      placeholder: 2.1.0
     validations:
       required: true
   - type: input

@@ -201,7 +201,7 @@ class ServerDashboardView(QWidget):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(28, 18, 28, 16)
         layout.setSpacing(10)
-        layout.addLayout(self._build_header())
+        layout.addWidget(self._build_header())
         self.hint_row = QWidget()
         hint_layout = QHBoxLayout(self.hint_row)
         hint_layout.setContentsMargins(0, 0, 0, 0)
@@ -236,7 +236,7 @@ class ServerDashboardView(QWidget):
         layout.addWidget(self.tabs, 1)
         return page
 
-    def _build_header(self) -> QHBoxLayout:
+    def _build_header(self) -> QWidget:
         text = self._messages.text
         self.title_label = QLabel()
         self.title_label.setObjectName("serverTitle")
@@ -272,11 +272,6 @@ class ServerDashboardView(QWidget):
         # Like the summary, the address line may be cut off in a narrow window rather than widen it.
         address_row.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         address_row.setMinimumHeight(self.copy_address_button.sizeHint().height())
-        titles = QVBoxLayout()
-        titles.setSpacing(3)
-        titles.addLayout(title_row)
-        titles.addWidget(self.subtitle_label)
-        titles.addWidget(address_row)
 
         self.start_button = button(text("dashboard.start"), "primary", "play", "startButton")
         self.start_button.clicked.connect(self.start_requested)
@@ -287,14 +282,24 @@ class ServerDashboardView(QWidget):
         self.kill_button = button(text("dashboard.kill"), "danger", "kill", "killButton")
         self.kill_button.clicked.connect(self.kill_requested)
         self.kill_button.hide()
-        controls = QHBoxLayout()
+        controls_widget = QWidget()
+        controls = QHBoxLayout(controls_widget)
+        controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(8)
         for widget in (self.start_button, self.stop_button, self.restart_button, self.kill_button):
             controls.addWidget(widget)
-        header = QHBoxLayout()
-        header.setSpacing(16)
-        header.addLayout(titles, 1)
-        header.addLayout(controls)
+        # The controls share the title's row; the summary and the address line get the full width below,
+        # so a narrow window does not cut off where players connect.
+        header = QWidget()
+        grid = QGridLayout(header)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(3)
+        grid.addLayout(title_row, 0, 0)
+        grid.addWidget(controls_widget, 0, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        grid.addWidget(self.subtitle_label, 1, 0, 1, 2)
+        grid.addWidget(address_row, 2, 0, 1, 2)
+        grid.setColumnStretch(0, 1)
         self.show_address(None)
         return header
 
