@@ -46,6 +46,7 @@ class TasksView(QFrame):
         self.add_command_button.clicked.connect(lambda: self.add_requested.emit(TaskKind.COMMAND))
         title = QLabel(text("tasks.title"))
         title.setObjectName("controlHint")
+        title.setWordWrap(True)
         bar.addWidget(icon_label("restart"))
         bar.addWidget(title, 1)
         bar.addWidget(self.add_restart_button)

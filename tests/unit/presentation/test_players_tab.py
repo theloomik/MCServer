@@ -9,8 +9,10 @@ from pytestqt.qtbot import QtBot
 from test_m2_gui import SURVIVAL, Setup
 
 from mcserver.application.player_stats import DayPeak, PlayerStatistics, PlayerTotals
-from mcserver.application.players import PlayerNotFound, PlayersOverview
+from mcserver.application.players import PlayerListsBusy, PlayerNotFound, PlayersOverview
+from mcserver.domain.lifecycle import ServerState
 from mcserver.domain.players import PlayerList, PlayerRecord
+from mcserver.presentation.adapters.status_poller import CoordinatorSnapshot
 from mcserver.presentation.i18n import messages_for
 from mcserver.presentation.i18n.catalog import load_catalog
 from mcserver.presentation.views.players_view import PlayersView, format_duration
@@ -24,8 +26,11 @@ class FakePlayers:
         self.whitelist_enabled = False
         self.calls: list[tuple[str, ...]] = []
         self.running = False
+        self.starting = False
 
     def overview(self, server_id: str) -> PlayersOverview:
+        if self.starting:
+            raise PlayerListsBusy(server_id)
         return PlayersOverview(
             server_id,
             tuple(self.lists[PlayerList.WHITELIST]),
@@ -163,6 +168,22 @@ def test_online_players_can_be_kicked_banned_and_opped_while_running(qtbot: QtBo
     view.op_online_button.click()
     wait_idle(qtbot, setup)
     assert fake.calls[-1] == ("add", "operators", "Alex", "")
+
+
+def test_lists_are_read_again_once_a_starting_server_runs(qtbot: QtBot, tmp_path: Path) -> None:
+    setup, fake, _dialogs, view = players_setup(qtbot, tmp_path)
+    window, controller = setup.window, setup.window.players_controller
+    fake.starting = True  # the lists cannot be read while the server starts
+    window._publish_status_events(CoordinatorSnapshot(ServerState.STOPPED, None))
+    window._publish_status_events(CoordinatorSnapshot(ServerState.STARTING, SURVIVAL.server_id))
+    controller.set_active_server(SURVIVAL.server_id)
+    wait_idle(qtbot, setup)
+    assert view.banner.isVisibleTo(view)  # "starting or stopping"
+    fake.starting, fake.running = False, True
+    window._publish_status_events(CoordinatorSnapshot(ServerState.RUNNING, SURVIVAL.server_id))
+    qtbot.waitUntil(lambda: controller.state.overview is not None and controller.state.overview.running)
+    wait_idle(qtbot, setup)
+    assert not view.banner.isVisibleTo(view)
 
 
 def test_durations_and_texts() -> None:

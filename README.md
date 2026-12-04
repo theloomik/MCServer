@@ -21,15 +21,18 @@ players, performance and the console in one window.
 
 ## Features
 
-- **Create in a minute** — download Paper or Vanilla, or use your own server JAR; memory is sized for your PC.
+- **Create in a minute** — download Paper, Purpur, Vanilla, Fabric or NeoForge, or use your own server JAR; start from a template; memory is sized for your PC.
 - **Import what you have** — bring in an existing server folder; the original is never changed.
-- **Run it safely** — start, stop and restart with proper saving, and automatic restart after a crash.
-- **See what's happening** — live console with command history, plus players, memory, CPU and uptime.
-- **Configure without a text editor** — `server.properties` with readable names, grouped and searchable.
-- **Worlds and backups** — create, import and switch worlds; one-click and scheduled backups with safe restore.
+- **Run it safely** — start, stop and restart with proper saving, automatic restart after a crash, and a daily restart or commands on a schedule.
+- **See what's happening** — live console with find and command suggestions, plus players, memory, CPU and uptime.
+- **Manage players** — who is online, kick and ban, whitelist and operators, play time per player.
+- **Play over the internet** — open the router port in one click, check it from outside, connect over IPv6, or use a free tunnel when ports stay closed.
+- **Configure without a text editor** — `server.properties` with readable names, grouped and searchable; logs, crash reports and config files in one tab.
+- **Worlds and backups** — create, import and switch worlds; one-click and scheduled backups, checked after creation, with safe restore.
+- **Runs in the background** — keeps running in the notification area, starts with Windows if you like, notifies you when a server crashes and updates itself.
 - **Feels at home** — English and Ukrainian, light and dark theme that follows Windows.
 
-<img src="docs/images/create-server.png" width="860" alt="Creating a server: name, Paper or Vanilla download, memory slider and EULA">
+<img src="docs/images/create-server.png" width="860" alt="Creating a server: name, server download, template, memory slider and EULA">
 
 ## Requirements
 

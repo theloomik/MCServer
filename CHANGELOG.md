@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 — 2026-12-04
+
+MCServer 2.1 adds players, a scheduler, logs and configs, more server types, play over the internet,
+running in the background and notifications.
 
 ### New
 
+- **Play with friends over the internet (Network tab)** — open the server port on your router in
+  one click (UPnP), or every time a server starts; see the address friends type; check from the
+  internet whether the server can be reached; see the PC's public IPv6 address for friends with
+  IPv6; and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind a
+  provider's shared address. MCServer closes the port again when it exits.
 - **Players tab** — see who is online and kick, ban or make them operator; manage the whitelist,
   operators and bans (as commands while the server runs, in its files while it is stopped); play
   time, visits and daily peaks per player.
@@ -25,21 +33,28 @@
 - **Newer Paper and Purpur builds** are offered on the dashboard and installed after a backup.
 - **Runs in the background** — closing the window while a server runs keeps MCServer in the
   notification area; optional start with Windows and a server that starts with MCServer.
-- **Updates for MCServer itself** — a daily check on GitHub and *Download and install* with a
-  verified installer.
-- **Network tab** — open the port every time a server starts (per server), and the PC's public IPv6
-  address for friends with IPv6 (no port forwarding needed).
 - **Notifications** — Windows notifications while MCServer is in the background (start, stop,
   crash, players, lag).
-- **Network tab: play with friends over the internet** — open the server port on your router in one
-  click (UPnP), see the address friends type, check from the internet whether the server can be
-  reached, and get pointed to a free tunnel (playit.gg) when ports stay closed, for example behind
-  a provider's shared address. MCServer closes the port again when it exits.
+- **Updates for MCServer itself** — a daily check on GitHub (can be turned off in Settings) and
+  *Download and install* with a verified installer.
+
+### Changed
+
+- In a narrow window the server header keeps the address players connect to whole: the Start, Stop
+  and Restart buttons share the row with the server name. The Worlds tab tells the current world
+  below its buttons.
 
 ### Fixed
 
 - Button icons in the light theme are drawn in the light theme's colours (some were nearly
   invisible).
+- A few texts were cut off in a narrow window (Network and Schedule tabs).
+
+### Known limitations
+
+- The installer and app are not code-signed yet, so Windows SmartScreen warns on first run
+  (**More info → Run anyway**).
+- One server runs at a time (several at once are planned for 2.2).
 
 ## 2.0.0 — 2026-11-28
 
