@@ -6,7 +6,7 @@ from installing it to fixing common problems.
 **Contents:** [Install](#install) · [First launch](#first-launch) · [Java](#java) ·
 [Create a server](#create-a-server) · [Import a server](#import-an-existing-server) ·
 [Start, stop, restart](#start-stop-and-restart) · [Console](#console) ·
-[Players](#players) · [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) ·
+[Players](#players) · [Server settings](#server-settings) · [Worlds](#worlds) · [Backups](#backups) · [Schedule](#schedule) ·
 [Play with friends](#play-with-friends-over-the-internet) ·
 [App settings](#app-settings) · [Where files are](#where-your-files-are) ·
 [Troubleshooting](#troubleshooting)
@@ -168,9 +168,28 @@ The **Backups** tab keeps copies of the server: the world and settings, without 
 - **Restore…** — stop the server first. Before restoring, MCServer saves the current state as a
   *Before restore* backup, so a restore can be undone.
 - **Delete…** — moves a backup to the Recycle Bin.
+- **Check** — reads the whole backup back and checks every file, so you know it can be restored.
+  Every new backup is checked like this before it is listed.
+- **Change folder…** — puts this server's new backups into another folder, for example on another
+  drive (MCServer adds a folder named after the server). Backups already made stay where they are and
+  stay listed; **Use the default** goes back to MCServer's servers folder.
+- **up to … GB** — with automatic backups, the oldest automatic backups are removed (to the Recycle
+  Bin) while they take more space than this; the newest is always kept.
 
 If MCServer or Windows was closed while a server was running, MCServer tells you on the next start
 and offers to open the backups.
+
+## Schedule
+
+The **Schedule** tab runs things by themselves while MCServer is open and the server is running.
+
+- **Daily restart…** — the server stops gracefully and starts again at the time you choose (this
+  PC's time). Players can be warned in the chat 10, 5 and 1 minutes before.
+- **Command…** — a console command (without the `/`), every day at a time or every few minutes, for
+  example `save-all` or `say Welcome!`.
+- **Turn off** / **Turn on** and **Delete** change the selected task.
+
+A time missed while the PC slept or MCServer was closed is skipped, not run late.
 
 ## Play with friends over the internet
 
@@ -208,7 +227,7 @@ Open **Settings** at the bottom left (Ctrl+,).
   **About MCServer** (version and project page).
 
 Keyboard shortcuts: Ctrl+N new server · Ctrl+R start · Ctrl+, settings · F5 refresh the list ·
-Ctrl+1…6 tabs · Ctrl+L server list · Ctrl+K console.
+Ctrl+1…7 tabs · Ctrl+L server list · Ctrl+K console.
 
 ## Where your files are
 

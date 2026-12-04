@@ -20,13 +20,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mcserver.application.backup_schedule import INTERVAL_HOURS_RANGE, KEEP_RANGE, BackupSchedule
+from mcserver.application.backup_schedule import INTERVAL_HOURS_RANGE, KEEP_RANGE, MAX_TOTAL_GB_RANGE, BackupSchedule
 from mcserver.application.backups import BackupInfo
 from mcserver.presentation.controllers.backups import BackupsState
 from mcserver.presentation.errors import render_message
 from mcserver.presentation.i18n import Messages
 from mcserver.presentation.views.progress_panel import ProgressPanel
-from mcserver.presentation.views.widgets import Banner, WrapRow, button, icon_label, panel_bar
+from mcserver.presentation.views.widgets import Banner, WrapRow, breakable, button, icon_label, panel_bar
 
 COLUMNS = ("date", "kind", "size", "note")
 
@@ -50,6 +50,9 @@ class BackupsView(QFrame):
     delete_requested = Signal(object)  # BackupInfo
     schedule_changed = Signal(object)  # BackupSchedule
     cancel_requested = Signal()
+    verify_requested = Signal(object)  # BackupInfo
+    location_change_requested = Signal()
+    location_reset_requested = Signal()
 
     def __init__(self, messages: Messages) -> None:
         """Build the empty view."""
@@ -77,8 +80,16 @@ class BackupsView(QFrame):
         self.interval_spin.setSuffix(messages.text("backups.schedule.hours_suffix"))
         self.keep_spin = QSpinBox()
         self.keep_spin.setRange(*KEEP_RANGE)
+        self.size_spin = QSpinBox()
+        self.size_spin.setRange(*MAX_TOTAL_GB_RANGE)
+        self.size_spin.setSuffix(messages.text("backups.schedule.gb_suffix"))
+        self.size_spin.setSpecialValueText(messages.text("backups.schedule.no_limit"))
         for spin in (self.interval_spin, self.keep_spin):
             spin.setFixedWidth(84)
+        self.size_spin.setFixedWidth(110)
+        size = QLabel(messages.text("backups.schedule.size"))
+        size.setObjectName("fieldLabel")
+        size.setBuddy(self.size_spin)
         every = QLabel(messages.text("backups.schedule.every"))
         every.setObjectName("fieldLabel")
         keep = QLabel(messages.text("backups.schedule.keep"))
@@ -88,6 +99,7 @@ class BackupsView(QFrame):
         self.schedule_check.toggled.connect(self._on_schedule_edited)
         self.interval_spin.valueChanged.connect(self._on_schedule_edited)
         self.keep_spin.valueChanged.connect(self._on_schedule_edited)
+        self.size_spin.valueChanged.connect(self._on_schedule_edited)
         self.schedule_host, schedule_row = panel_bar("band")
         schedule_row.setContentsMargins(16, 8, 12, 8)
         switch = QWidget()
@@ -103,11 +115,28 @@ class BackupsView(QFrame):
         values_row.addSpacing(8)
         values_row.addWidget(keep)
         values_row.addWidget(self.keep_spin)
+        values_row.addSpacing(8)
+        values_row.addWidget(size)
+        values_row.addWidget(self.size_spin)
         self.schedule_row = WrapRow(switch, values)
         schedule_row.addWidget(self.schedule_row)
         self.schedule_hint = QLabel(messages.text("backups.schedule.hint"))
         self.schedule_hint.setObjectName("controlHint")
         self.schedule_hint.setWordWrap(True)
+
+        self.location_host, location_row = panel_bar("band")
+        location_row.setContentsMargins(16, 6, 12, 6)
+        self.location_label = QLabel()
+        self.location_label.setObjectName("controlHint")
+        self.location_label.setWordWrap(True)
+        self.location_button = button(messages.text("backups.location.change"), "ghost", "folder")
+        self.location_button.clicked.connect(self.location_change_requested)
+        self.location_reset_button = button(messages.text("backups.location.reset"), "ghost", "restart")
+        self.location_reset_button.clicked.connect(self.location_reset_requested)
+        location_row.addWidget(icon_label("archive"))
+        location_row.addWidget(self.location_label, 1)
+        location_row.addWidget(self.location_button)
+        location_row.addWidget(self.location_reset_button)
 
         self.message_banner = Banner()
         self.message = self.message_banner.text
@@ -145,12 +174,15 @@ class BackupsView(QFrame):
         actions.setContentsMargins(16, 10, 12, 10)
         self.restore_hint = QLabel(messages.text("backups.restore_running"))
         self.restore_hint.setObjectName("controlHint")
+        self.verify_button = button(messages.text("backups.verify"), "secondary", "check")
+        self.verify_button.clicked.connect(self._on_verify)
         self.restore_button = button(messages.text("backups.restore"), "secondary", "restart")
         self.restore_button.clicked.connect(self._on_restore)
         self.delete_button = button(messages.text("backups.delete"), "danger", "trash")
         self.delete_button.clicked.connect(self._on_delete)
         actions.addWidget(self.restore_hint)
         actions.addStretch(1)
+        actions.addWidget(self.verify_button)
         actions.addWidget(self.restore_button)
         actions.addWidget(self.delete_button)
 
@@ -159,6 +191,7 @@ class BackupsView(QFrame):
         layout.setSpacing(0)
         layout.addWidget(toolbar)
         layout.addWidget(self.schedule_host)
+        layout.addWidget(self.location_host)
         layout.addLayout(notices)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.empty_label, 1)
@@ -194,6 +227,7 @@ class BackupsView(QFrame):
             self.message_banner.show_message(render_message(self._messages, state.message), state.tone)
         self.restore_hint.setVisible(state.server_active)
         self._show_schedule(state.schedule)
+        self._show_location(state)
         self.note_edit.setEnabled(state.can_create)
         self.create_button.setEnabled(state.can_create)
         self._update_buttons()
@@ -209,16 +243,33 @@ class BackupsView(QFrame):
             self.schedule_check.setChecked(schedule.enabled)
             self.interval_spin.setValue(schedule.interval_hours)
             self.keep_spin.setValue(schedule.keep)
+            self.size_spin.setValue(schedule.max_total_gb)
         finally:
             self._filling = False
-        self.interval_spin.setEnabled(schedule.enabled)
-        self.keep_spin.setEnabled(schedule.enabled)
+        for spin in (self.interval_spin, self.keep_spin, self.size_spin):
+            spin.setEnabled(schedule.enabled)
+
+    def _show_location(self, state: BackupsState) -> None:
+        text = self._messages.text
+        if state.location:
+            self.location_label.setText(text("backups.location.custom", folder=breakable(state.location)))
+        else:
+            self.location_label.setText(text("backups.location.default"))
+        self.location_host.setVisible(state.server_id is not None)
+        self.location_button.setEnabled(state.can_create)
+        self.location_reset_button.setVisible(bool(state.location))
+        self.location_reset_button.setEnabled(state.can_create)
 
     def _on_schedule_edited(self) -> None:
         if self._filling:
             return
         self.schedule_changed.emit(
-            BackupSchedule(self.schedule_check.isChecked(), self.interval_spin.value(), self.keep_spin.value())
+            BackupSchedule(
+                self.schedule_check.isChecked(),
+                self.interval_spin.value(),
+                self.keep_spin.value(),
+                self.size_spin.value(),
+            )
         )
 
     def show_progress(self, progress: object) -> None:
@@ -254,6 +305,7 @@ class BackupsView(QFrame):
         selected = self.selected_backup() is not None
         self.restore_button.setEnabled(selected and self._state.can_restore)
         self.delete_button.setEnabled(selected and not self._state.busy)
+        self.verify_button.setEnabled(selected and not self._state.busy)
 
     def _on_create(self) -> None:
         if self._state.can_create:
@@ -264,6 +316,11 @@ class BackupsView(QFrame):
         backup = self.selected_backup()
         if backup is not None and self._state.can_restore:
             self.restore_requested.emit(backup)
+
+    def _on_verify(self) -> None:
+        backup = self.selected_backup()
+        if backup is not None and not self._state.busy:
+            self.verify_requested.emit(backup)
 
     def _on_delete(self) -> None:
         backup = self.selected_backup()

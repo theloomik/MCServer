@@ -177,3 +177,19 @@ def test_damaged_schedule_means_off(tmp_path: Path) -> None:
     assert store.load_schedule("survival") == BackupSchedule()
     (folder / SCHEDULE_FILE_NAME).write_text("not json", encoding="utf-8")
     assert store.load_schedule("survival") == BackupSchedule()
+
+
+def test_a_size_limit_removes_the_oldest_scheduled_backups_but_never_the_newest() -> None:
+    scheduler, backups, clock = make(BackupSchedule(enabled=True, interval_hours=1, keep=10, max_total_gb=2))
+    for hours in (5, 4, 3):
+        info = backups.add(BackupKind.SCHEDULED, START - timedelta(hours=hours))
+        backups.items[-1] = BackupInfo(info.backup_id, "survival", info.created_at, 900 * 2**20, BackupKind.SCHEDULED)
+    result = scheduler.run_due()  # the new one is 10 bytes: 10 B + 900 MB + 900 MB fits 2 GB, the third does not
+    assert result is not None and len(result.removed) == 1
+    assert len([item for item in backups.list("survival") if item.kind is BackupKind.SCHEDULED]) == 3
+
+    huge = make(BackupSchedule(enabled=True, interval_hours=1, keep=10, max_total_gb=1))
+    scheduler, backups, _clock = huge
+    backups.add(BackupKind.SCHEDULED, START - timedelta(hours=3))
+    assert scheduler.run_due() is not None  # one tiny old backup + the new one: both fit
+    assert len(backups.deleted) == 0

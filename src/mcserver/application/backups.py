@@ -111,6 +111,15 @@ class BackupStore(Protocol):
     def recover_interrupted_restores(self) -> tuple[str, ...]:
         """Repair restores interrupted by a crash; return the affected server folders."""
 
+    def verify_backup(self, server_id: str, backup_id: str) -> None:
+        """Check every file of the archive; raise ``BackupFailed`` when it is damaged."""
+
+    def backup_location(self, server_id: str) -> str | None:
+        """Return the folder chosen for new backups, or ``None`` for the default."""
+
+    def set_backup_location(self, server_id: str, folder: str | None) -> None:
+        """Put new backups into ``folder`` (``None``: the default); raise ``BackupFailed`` if it is unusable."""
+
 
 class CoordinatorView(Protocol):
     """What backups need from the coordinator."""
@@ -227,6 +236,20 @@ class BackupService:
         if not any(backup.backup_id == backup_id for backup in self._store.list_backups(server_id)):
             raise BackupNotFound(server_id, backup_id)
         return self._store.delete_backup(server_id, backup_id)
+
+    def verify(self, server_id: str, backup_id: str) -> None:
+        """Check that a backup can be restored (every file reads back); raise ``BackupFailed`` if not."""
+        if not any(backup.backup_id == backup_id for backup in self._store.list_backups(server_id)):
+            raise BackupNotFound(server_id, backup_id)
+        self._store.verify_backup(server_id, backup_id)
+
+    def location(self, server_id: str) -> str | None:
+        """Return the folder new backups of ``server_id`` go to (``None``: the default)."""
+        return self._store.backup_location(server_id)
+
+    def set_location(self, server_id: str, folder: str | None) -> None:
+        """Put new backups of ``server_id`` into ``folder`` (``None``: the default)."""
+        self._store.set_backup_location(server_id, folder)
 
     def recover_interrupted_restores(self) -> tuple[str, ...]:
         """Repair restores cut off by a crash (call once at startup)."""

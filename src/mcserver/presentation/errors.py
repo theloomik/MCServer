@@ -51,6 +51,7 @@ from mcserver.application.worlds import (
 from mcserver.domain.diagnostics import FailureHint
 from mcserver.domain.errors import InvalidServerConfiguration
 from mcserver.domain.players import InvalidPlayerName
+from mcserver.domain.scheduled_tasks import InvalidTask
 from mcserver.domain.server_properties import InvalidServerProperties
 from mcserver.presentation.i18n.catalog import Messages
 
@@ -153,6 +154,8 @@ def _describe_runtime_error(error: BaseException, details: str) -> UserMessage |
         return UserMessage("errors.player_lookup_unavailable", {"reason": error.reason}, details)
     if isinstance(error, PlayerListsBusy):
         return UserMessage("errors.player_lists_busy", {}, details)
+    if isinstance(error, InvalidTask):
+        return UserMessage("errors.invalid_task", {"reason": str(error)}, details)
     if isinstance(error, DownloadFailed):
         return UserMessage("errors.download_failed", {"file_name": error.file_name, "reason": error.reason}, details)
     if isinstance(error, WorldNotFound):

@@ -12,6 +12,7 @@ from mcserver.application.auto_restart import RESTART_DELAY_SECONDS, AutoRestart
 from mcserver.application.errors import EulaNotAccepted, JavaNotFound, JavaVersionTooOld, ServerStopTimedOut
 from mcserver.application.ports import StartOptions
 from mcserver.application.server_coordinator import FailureKind, ServerCoordinator, ServerFailure, StartReport
+from mcserver.domain.lifecycle import ServerState
 from mcserver.presentation.adapters.status_poller import CoordinatorSnapshot, StatusPoller
 from mcserver.presentation.controllers.server_list import ServerRow, ServerStatus, status_for
 from mcserver.presentation.errors import UserMessage, describe_error, describe_failure
@@ -225,8 +226,23 @@ class ServerDashboardController(QObject):
         """Stop the selected running server gracefully and start it again, in the background."""
         if not self._state.can_restart or self._coordinator is None or self._row is None:
             return
-        server_id = self._row.server_id
+        self._restart(self._row.server_id)
+
+    def restart_active(self) -> bool:
+        """Restart the running server, whichever is selected (scheduled restarts); return whether it began."""
         coordinator = self._coordinator
+        if coordinator is None or self._operation is not None:
+            return False
+        status = coordinator.status()
+        if status.active_server_id is None or status.state is not ServerState.RUNNING:
+            return False
+        self._restart(status.active_server_id)
+        return True
+
+    def _restart(self, server_id: str) -> None:
+        coordinator = self._coordinator
+        if coordinator is None:
+            return
         self._errors.pop(server_id, None)
         self._notices.pop(server_id, None)
         self._successes.pop(server_id, None)
