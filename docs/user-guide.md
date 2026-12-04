@@ -255,11 +255,6 @@ The **Network** tab shows where players connect and helps friends outside your h
 Anyone who knows the address can try to join. Keep **online-mode** on and consider a whitelist on
 the **Properties** tab.
 
-**Discord** — at the bottom of the **Network** tab, paste a Discord webhook address (in Discord:
-channel settings › Integrations › Webhooks › New webhook › Copy webhook URL), choose what to post
-(start, stop, crash, players joining or leaving, lag) and press **Save**; **Send a test** checks it.
-Messages mention nobody. Empty the field to turn it off.
-
 ## App settings
 
 Open **Settings** at the bottom left (Ctrl+,).

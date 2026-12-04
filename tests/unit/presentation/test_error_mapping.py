@@ -66,9 +66,6 @@ EXPECTED: dict[str, str] = {
     "mcserver.application.server_catalog.DownloadFailed": "errors.download_failed",
     # application/app_updates.py
     "mcserver.application.app_updates.AppUpdateUnavailable": "errors.app_update",
-    # application/discord.py
-    "mcserver.application.discord.DiscordUnavailable": "errors.discord_unavailable",
-    "mcserver.application.discord.InvalidWebhook": "errors.invalid_webhook",
     # application/players.py and domain/players.py
     "mcserver.application.players.PlayerListsBusy": "errors.player_lists_busy",
     "mcserver.application.players.PlayerLookupUnavailable": "errors.player_lookup_unavailable",
