@@ -785,5 +785,10 @@
   "settings.notify.server.hint": "Windows notifications while MCServer is in the background (the window shows these itself).",
   "settings.notify.players.label": "When players join or leave",
   "settings.notify.lag.label": "When a server lags",
-  "settings.notify.lag.hint": "When the server reports that it can't keep up; at most every 10 minutes."
+  "settings.notify.lag.hint": "When the server reports that it can't keep up; at most every 10 minutes.",
+  "network.open_on_start": "Open the port every time this server starts",
+  "network.open_on_start.hint": "Asks the router as soon as the server is running. MCServer still closes the port when it exits.",
+  "network.ipv6.caption": "IPv6: no port forwarding needed",
+  "network.ipv6.text": "This PC has a public IPv6 address. Friends whose internet also has IPv6 can connect straight to it, even when ports cannot be opened:",
+  "network.ipv6.hint": "Works only if your router lets incoming IPv6 connections through (many block them; look for an IPv6 firewall setting) and Windows Firewall allows Java. The address can change when the router restarts."
 }

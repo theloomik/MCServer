@@ -241,11 +241,18 @@ The **Network** tab shows where players connect and helps friends outside your h
 - **Open port** — MCServer asks your router (UPnP) to forward the server's port to this PC and shows
   the address friends type, for example `93.184.216.34:25565`. **Close port** undoes it, and MCServer
   closes the port by itself when it exits. Windows may ask whether Java may use the network: choose
-  **Allow**.
+  **Allow**. Tick **Open the port every time this server starts** to have it opened by itself as
+  soon as the server is running (also after a scheduled restart or when MCServer starts the server
+  for you).
 - **Check from the internet** — with the server running, MCServer asks two outside services whether
   the server can be reached: api.ipify.org (your public address) and api.mcsrvstat.us (connects like
   a player). They see your public address and port; nothing else is sent. Answers may be up to a
   minute old.
+- **IPv6** — shown only when this PC has a public IPv6 address. Friends whose internet also has IPv6
+  connect straight to the address in brackets, for example `[2a02:2378::5]:25565`, with no port
+  forwarding, even behind carrier-grade NAT. It works only when your router lets incoming IPv6
+  connections through (many block them by default; look for an IPv6 firewall setting), and the
+  address can change when the router restarts.
 - **Ports closed? Use a tunnel** — when no router answers, the router refuses, or your provider
   shares one public address among many customers (carrier-grade NAT), a port cannot be opened from
   your PC. A tunnel works anyway: [playit.gg](https://playit.gg/download) is free — install it, add
