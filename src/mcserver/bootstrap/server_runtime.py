@@ -42,7 +42,8 @@ from mcserver.infrastructure.java_runtime import JavaRuntimeResolver
 from mcserver.infrastructure.legacy_import import LegacyFileServerConfigurationSource
 from mcserver.infrastructure.mojang_profiles import MojangProfiles
 from mcserver.infrastructure.neoforge_installer import NeoForgeInstaller
-from mcserver.infrastructure.network import lan_ipv4_address
+from mcserver.infrastructure.network import global_ipv6_address, lan_ipv4_address
+from mcserver.infrastructure.network_settings import FileNetworkSettings
 from mcserver.infrastructure.player_files import FilePlayerListStore, FileSessionLog
 from mcserver.infrastructure.psutil_metrics import PsutilProcessMetrics
 from mcserver.infrastructure.recycle_bin import RecycleBinServerFilesRemover
@@ -248,7 +249,14 @@ def build_server_runtime(
         activity=activity,
         auto_restart=AutoRestartPolicy(lambda: settings.current.auto_restart),
         address=address,
-        public_access=PublicAccess(address, lan_ipv4_address, UpnpPortMapper(), WebInternetCheck()),
+        public_access=PublicAccess(
+            address,
+            lan_ipv4_address,
+            UpnpPortMapper(),
+            WebInternetCheck(),
+            FileNetworkSettings(folders),
+            global_ipv6_address,
+        ),
         players=PlayerManagement(FilePlayerListStore(folders), properties, coordinator, MojangProfiles()),
         player_sessions=player_sessions,
         tasks=ServerTasks(FileTaskStore(folders)),

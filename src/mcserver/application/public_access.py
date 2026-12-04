@@ -5,6 +5,10 @@ itself has a public internet address; behind carrier-grade NAT or a second route
 opened from this PC, and a tunnel (for example playit.gg) is the way out. Ports MCServer opened are
 closed again when MCServer exits. Checking from the internet is a separate, explicit step because it
 asks an outside service to connect to the user's public address.
+
+A server can have its port opened by itself every time it starts (2.1, off by default, stored per
+server). When this PC has a public IPv6 address, friends with IPv6 can connect to it directly,
+without any port forwarding, as long as the router lets incoming IPv6 connections through.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from enum import Enum
 from typing import Protocol
 
 from mcserver.application.server_address import DEFAULT_PORT, ServerAddress, ServerAddressLookup
-from mcserver.domain.network_access import WanAddressKind, classify_wan_address, is_lan_address
+from mcserver.domain.network_access import WanAddressKind, classify_wan_address, is_global_ipv6, is_lan_address
 
 _logger = logging.getLogger(__name__)
 
@@ -71,6 +75,16 @@ class PortMapper(Protocol):
 
     def mapping_target(self, router: Router, port: int) -> str | None:
         """Return the device TCP ``port`` is forwarded to, or ``None``. Raise ``PortMappingError``."""
+
+
+class NetworkSettingsStore(Protocol):
+    """Each server's network choices."""
+
+    def load_open_on_start(self, server_id: str) -> bool:
+        """Return whether the port is opened when the server starts (``False`` when unknown)."""
+
+    def save_open_on_start(self, server_id: str, enabled: bool) -> None:
+        """Store the choice atomically."""
 
 
 class InternetCheck(Protocol):
@@ -153,12 +167,19 @@ class PublicAccess:
         lan_host: Callable[[], str | None],
         mapper: PortMapper,
         internet: InternetCheck | None = None,
+        settings: NetworkSettingsStore | None = None,
+        ipv6_host: Callable[[], str | None] | None = None,
     ) -> None:
-        """Read ports through ``addresses``; ``lan_host`` returns this PC's LAN address."""
+        """Read ports through ``addresses``; ``lan_host`` returns this PC's LAN address.
+
+        ``settings`` keeps "open the port on start"; ``ipv6_host`` returns this PC's public IPv6 address.
+        """
         self._addresses = addresses
         self._lan_host = lan_host
         self._mapper = mapper
         self._internet = internet
+        self._settings = settings
+        self._ipv6_host = ipv6_host
         self._lock = threading.Lock()
         self._statuses: dict[str, PublicAccessStatus] = {}
         self._mappings: dict[int, _Mapping] = {}
@@ -167,6 +188,42 @@ class PublicAccess:
     def can_check_from_internet(self) -> bool:
         """Return whether an outside check service is configured."""
         return self._internet is not None
+
+    @property
+    def can_open_on_start(self) -> bool:
+        """Return whether "open the port when the server starts" can be stored."""
+        return self._settings is not None
+
+    def opens_on_start(self, server_id: str) -> bool:
+        """Return whether ``server_id``'s port is opened every time it starts; no network use."""
+        if self._settings is None:
+            return False
+        try:
+            return self._settings.load_open_on_start(server_id)
+        except Exception:
+            _logger.warning("Could not read the network settings of %r.", server_id, exc_info=True)
+            return False
+
+    def set_open_on_start(self, server_id: str, enabled: bool) -> None:
+        """Store whether ``server_id``'s port is opened every time it starts."""
+        if self._settings is not None:
+            self._settings.save_open_on_start(server_id, enabled)
+
+    def ipv6_address(self, server_id: str) -> ServerAddress | None:
+        """Return ``[IPv6]:port`` friends with IPv6 can use, or ``None``; no network use beyond this PC.
+
+        A server bound to one IPv4 address (``server-ip``) does not listen on IPv6, so it has none.
+        """
+        if self._ipv6_host is None:
+            return None
+        address = self._addresses.address(server_id)
+        port = address.port if address is not None else DEFAULT_PORT
+        if address is not None and is_global_ipv6(address.host):
+            return address  # bound to this address on purpose
+        if address is not None and address.host != self._lan_host():
+            return None
+        host = self._ipv6_host()
+        return ServerAddress(host, port) if host is not None and is_global_ipv6(host) else None
 
     def status(self, server_id: str) -> PublicAccessStatus | None:
         """Return the last result for ``server_id`` (``None`` before the first attempt); no network use."""
@@ -282,6 +339,7 @@ __all__ = [
     "AccessVerdict",
     "InternetCheck",
     "InternetCheckUnavailable",
+    "NetworkSettingsStore",
     "PortMapper",
     "PortMappingError",
     "PublicAccess",

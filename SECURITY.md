@@ -36,6 +36,10 @@ Only the latest release gets security fixes.
   MCServer closes the port again with **Close port** and when it exits; if MCServer or Windows
   crashes, the forward can stay on the router until MCServer opens and closes it again or you remove
   it in the router's settings. MCServer talks only to routers at private network addresses.
+  **Open the port every time this server starts** (off by default, stored in `.mcserver/network.json`
+  in the server folder) does the same by itself whenever that server starts.
+- **IPv6 (Network tab):** the IPv6 address shown is read from this PC only; nothing is sent. Whether
+  the server can be reached over IPv6 depends on your router's IPv6 firewall, not on MCServer.
 - **Check from the internet (Network tab):** only when you press it, MCServer asks api.ipify.org for
   your public address and asks api.mcsrvstat.us to connect to that address and port like a player
   would. Both services see your public address and the port; nothing else is sent.

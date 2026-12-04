@@ -202,3 +202,51 @@ def test_check_needs_a_service_and_a_public_answer() -> None:
         access().check_from_internet("survival")
     with pytest.raises(InternetCheckUnavailable):
         access(internet=FakeInternet(address="10.0.0.1")).check_from_internet("survival")
+
+
+class Choices:
+    def __init__(self, broken: bool = False) -> None:
+        self.saved: dict[str, bool] = {}
+        self.broken = broken
+
+    def load_open_on_start(self, server_id: str) -> bool:
+        if self.broken:
+            raise OSError("disk gone")
+        return self.saved.get(server_id, False)
+
+    def save_open_on_start(self, server_id: str, enabled: bool) -> None:
+        self.saved[server_id] = enabled
+
+
+def test_open_on_start_is_remembered_per_server() -> None:
+    assert not PublicAccess(Addresses(), lambda: LAN, FakeMapper()).can_open_on_start  # type: ignore[arg-type]
+    choices = Choices()
+    access = PublicAccess(Addresses(), lambda: LAN, FakeMapper(), settings=choices)  # type: ignore[arg-type]
+    assert access.can_open_on_start and not access.opens_on_start("survival")
+    access.set_open_on_start("survival", True)
+    assert access.opens_on_start("survival") and not access.opens_on_start("creative")
+    broken = PublicAccess(Addresses(), lambda: LAN, FakeMapper(), settings=Choices(broken=True))  # type: ignore[arg-type]
+    assert not broken.opens_on_start("survival")
+
+
+@pytest.mark.parametrize(
+    ("ipv6", "bound", "expected"),
+    [
+        ("2a02:2378:1000::5", LAN, "[2a02:2378:1000::5]:25599"),
+        (None, LAN, None),
+        ("fd12::5", LAN, None),
+        ("2a02:2378:1000::5", "10.0.0.7", None),  # server-ip bound to another IPv4 address
+        ("2a02:2378:1000::5", "2a02:2378:1000::9", "[2a02:2378:1000::9]:25599"),  # bound to an IPv6 address
+    ],
+)
+def test_ipv6_address(ipv6: str | None, bound: str, expected: str | None) -> None:
+    access = PublicAccess(Addresses(host=bound), lambda: LAN, FakeMapper(), ipv6_host=lambda: ipv6)  # type: ignore[arg-type]
+    address = access.ipv6_address("survival")
+    assert (str(address) if address is not None else None) == expected
+    assert PublicAccess(Addresses(), lambda: LAN, FakeMapper()).ipv6_address("survival") is None  # type: ignore[arg-type]
+
+
+def test_ipv6_hosts_are_bracketed() -> None:
+    assert str(ServerAddress("2a02:2378::5", 25565)) == "[2a02:2378::5]"
+    assert str(ServerAddress("2a02:2378::5", 25599)) == "[2a02:2378::5]:25599"
+    assert str(ServerAddress(LAN, 25599)) == f"{LAN}:25599"

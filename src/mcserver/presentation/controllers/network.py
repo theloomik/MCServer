@@ -1,15 +1,19 @@
-"""Network tab: the LAN address, opening the port on the router and checking it from the internet."""
+"""Network tab: the LAN and IPv6 addresses, opening the port on the router (also on start) and checking it."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QObject, Signal
 
 from mcserver.application.public_access import PublicAccess, PublicAccessStatus, ReachabilityResult
+from mcserver.application.server_address import ServerAddress
 from mcserver.presentation.errors import UserMessage, describe_error
 from mcserver.presentation.workers import BackgroundRunner
+
+_logger = logging.getLogger(__name__)
 
 TUNNEL_URL = "https://playit.gg/download"
 """Where the tunnel recommendation points (a free tunnel that works without opening ports)."""
@@ -26,6 +30,11 @@ class NetworkState:
     reachability: ReachabilityResult | None = None
     server_active: bool = False
     can_check_from_internet: bool = False
+    ipv6: ServerAddress | None = None
+    """``[IPv6]:port`` for friends with IPv6, when this PC has a public IPv6 address."""
+    can_open_on_start: bool = False
+    open_on_start: bool = False
+    """The port is opened every time this server starts."""
     working: str | None = None
     """The running step (``open``, ``close`` or ``check``), or ``None``."""
     message: UserMessage | None = None
@@ -66,7 +75,8 @@ class NetworkController(QObject):
         self._service = service
         self._background = background
         can_check = service is not None and service.can_check_from_internet
-        self._state = NetworkState(can_check_from_internet=can_check)
+        on_start = service is not None and service.can_open_on_start
+        self._state = NetworkState(can_check_from_internet=can_check, can_open_on_start=on_start)
 
     @property
     def available(self) -> bool:
@@ -100,10 +110,57 @@ class NetworkController(QObject):
         """Read the LAN address and port again (after ``server.properties`` changed)."""
         service, server_id = self._service, self._state.server_id
         if service is None or server_id is None:
-            self._publish(replace(self._state, lan_host=None, status=None))
+            self._publish(replace(self._state, lan_host=None, status=None, ipv6=None, open_on_start=False))
             return
         lan_host, port = service.local_target(server_id)
-        self._publish(replace(self._state, lan_host=lan_host, port=port, status=service.status(server_id)))
+        try:
+            ipv6 = service.ipv6_address(server_id)
+        except Exception:
+            _logger.warning("Could not read this PC's IPv6 address.", exc_info=True)
+            ipv6 = None
+        self._publish(
+            replace(
+                self._state,
+                lan_host=lan_host,
+                port=port,
+                status=service.status(server_id),
+                ipv6=ipv6,
+                open_on_start=service.opens_on_start(server_id),
+            )
+        )
+
+    def set_open_on_start(self, enabled: bool) -> None:
+        """Remember whether the shown server's port opens when it starts; opens it now when it runs."""
+        service, server_id = self._service, self._state.server_id
+        if service is None or server_id is None:
+            return
+        try:
+            service.set_open_on_start(server_id, enabled)
+        except Exception as error:
+            self._publish(replace(self._state, message=describe_error(error), tone="error"))
+            return
+        self._publish(replace(self._state, open_on_start=enabled, message=None))
+        status = self._state.status
+        if enabled and self._state.server_active and not (status is not None and status.is_open):
+            self.open_port()
+
+    def server_started(self, server_id: str) -> None:
+        """Open ``server_id``'s port when it is set to open on start (a server just started)."""
+        service = self._service
+        if service is None or not service.opens_on_start(server_id):
+            return
+        status = service.status(server_id)
+        if status is not None and status.is_open:
+            return
+        if server_id == self._state.server_id:
+            self.open_port()
+            return
+        # Another server than the one shown: open quietly; its tab shows the result when selected.
+        self._background.run(
+            lambda: service.open_port(server_id),
+            lambda _result: None,
+            lambda error: _logger.warning("Could not open the port of %r on start: %s", server_id, error),
+        )
 
     def open_port(self) -> None:
         """Ask the router to forward the server port."""

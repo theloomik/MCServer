@@ -50,4 +50,18 @@ def is_lan_address(address: str | None) -> bool:
     return parsed.version == 4 and parsed.is_private and not (parsed.is_loopback or parsed.is_unspecified)
 
 
-__all__ = ["WanAddressKind", "classify_wan_address", "is_lan_address"]
+def is_global_ipv6(address: str | None) -> bool:
+    """Return whether ``address`` is a public IPv6 address others on the internet can connect to.
+
+    Link-local, unique-local, documentation, Teredo and 6to4 addresses do not count.
+    """
+    if not address:
+        return False
+    try:
+        parsed = ipaddress.ip_address(address.strip().split("%", 1)[0])
+    except ValueError:
+        return False
+    return parsed.version == 6 and parsed.is_global and parsed.ipv4_mapped is None
+
+
+__all__ = ["WanAddressKind", "classify_wan_address", "is_global_ipv6", "is_lan_address"]
