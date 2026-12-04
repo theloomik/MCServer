@@ -27,6 +27,8 @@
   notification area; optional start with Windows and a server that starts with MCServer.
 - **Updates for MCServer itself** — a daily check on GitHub and *Download and install* with a
   verified installer.
+- **Network tab** — open the port every time a server starts (per server), and the PC's public IPv6
+  address for friends with IPv6 (no port forwarding needed).
 - **Notifications** — Windows notifications while MCServer is in the background (start, stop,
   crash, players, lag).
 - **Network tab: play with friends over the internet** — open the server port on your router in one

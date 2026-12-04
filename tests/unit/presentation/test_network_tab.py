@@ -7,6 +7,7 @@ from test_m2_gui import SURVIVAL, Setup
 
 from mcserver.application.public_access import PortMappingError, PublicAccess, Router
 from mcserver.application.server_address import ServerAddress
+from mcserver.application.server_events import EventKind, ServerEvent, ServerEvents
 from mcserver.presentation.controllers.network import TUNNEL_URL
 from mcserver.presentation.i18n import messages_for
 from mcserver.presentation.i18n.catalog import load_catalog
@@ -57,9 +58,31 @@ class Internet:
         return self.reachable
 
 
-def network_setup(qtbot: QtBot, tmp_path, mapper: Mapper, internet: Internet | None = None) -> Setup:  # type: ignore[no-untyped-def]
-    service = PublicAccess(Addresses(), lambda: LAN, mapper, internet)  # type: ignore[arg-type]
-    setup = Setup(qtbot, tmp_path, SURVIVAL, public_access=service)
+class Choices:
+    def __init__(self) -> None:
+        self.open_on_start: dict[str, bool] = {}
+
+    def load_open_on_start(self, server_id: str) -> bool:
+        return self.open_on_start.get(server_id, False)
+
+    def save_open_on_start(self, server_id: str, enabled: bool) -> None:
+        self.open_on_start[server_id] = enabled
+
+
+IPV6 = "2a02:2378:1000::5"
+
+
+def network_setup(  # type: ignore[no-untyped-def]
+    qtbot: QtBot,
+    tmp_path,
+    mapper: Mapper,
+    internet: Internet | None = None,
+    choices: Choices | None = None,
+    ipv6: str | None = None,
+    **extra,
+) -> Setup:
+    service = PublicAccess(Addresses(), lambda: LAN, mapper, internet, choices, lambda: ipv6)  # type: ignore[arg-type]
+    setup = Setup(qtbot, tmp_path, SURVIVAL, public_access=service, **extra)
     setup.select(0)
     return setup
 
@@ -162,6 +185,52 @@ def test_a_router_failure_is_shown_and_the_port_stays_open(qtbot: QtBot, tmp_pat
     qtbot.waitUntil(lambda: not controller.busy)
     assert view.status_banner.text.text() == MESSAGES.text("errors.port_mapping_failed", reason="the router went away")
     assert view.close_button.isVisibleTo(view)
+
+
+def test_open_on_start_is_stored_and_opens_the_port_when_the_server_starts(qtbot: QtBot, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    mapper, choices, events = Mapper(), Choices(), ServerEvents()
+    setup = network_setup(qtbot, tmp_path, mapper, choices=choices, server_events=events)
+    view = view_of(setup)
+    controller = setup.window.network_controller
+    assert view.open_on_start_check.isVisibleTo(view) and not view.open_on_start_check.isChecked()
+
+    events.publish(ServerEvent(EventKind.STARTED, SURVIVAL.server_id))  # off: nothing happens
+    qtbot.wait(50)
+    assert mapper.forwarded == set()
+
+    view.open_on_start_check.click()  # stopped: only remembered
+    assert choices.open_on_start == {SURVIVAL.server_id: True} and not controller.busy
+    events.publish(ServerEvent(EventKind.STARTED, SURVIVAL.server_id))
+    qtbot.waitUntil(lambda: mapper.forwarded == {25599})
+    qtbot.waitUntil(lambda: not controller.busy)
+    assert view.close_button.isVisibleTo(view)
+
+    view.close_button.click()
+    qtbot.waitUntil(lambda: not controller.busy)
+    view.open_on_start_check.click()
+    assert choices.open_on_start == {SURVIVAL.server_id: False}
+    controller.set_active_server(SURVIVAL.server_id)
+    view.open_on_start_check.click()  # running: opens now
+    qtbot.waitUntil(lambda: mapper.forwarded == {25599})
+
+
+def test_ipv6_is_shown_only_when_this_pc_has_a_public_address(qtbot: QtBot, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    setup = network_setup(qtbot, tmp_path / "a", Mapper(), ipv6=IPV6)
+    view = view_of(setup)
+    assert view.ipv6_value.isVisibleTo(view) and view.ipv6_value.text() == f"[{IPV6}]:25599"
+    copied: list[str] = []
+    view.copy_requested.connect(copied.append)
+    view.copy_ipv6_button.click()
+    assert copied == [f"[{IPV6}]:25599"]
+
+    for address in (None, "fd00::5", "fe80::1"):
+        other = network_setup(
+            qtbot, tmp_path / str(len(copied)) / str(address).replace(":", "_"), Mapper(), ipv6=address
+        )
+        other_view = view_of(other)
+        assert not other_view.ipv6_caption.isVisibleTo(other_view) and not other_view.ipv6_value.isVisibleTo(other_view)
+    plain = network_setup(qtbot, tmp_path / "plain", Mapper())
+    assert not view_of(plain).open_on_start_check.isVisibleTo(view_of(plain))  # no settings store
 
 
 def test_every_network_text_exists_in_both_languages() -> None:

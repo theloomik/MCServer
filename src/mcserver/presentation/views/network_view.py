@@ -1,9 +1,10 @@
-"""Network tab: where players connect, opening the port on the router, and a tunnel when ports stay closed."""
+"""Network tab: where players connect, opening the port on the router, IPv6, and a tunnel when ports stay closed."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -55,6 +56,7 @@ class NetworkView(QFrame):
     check_requested = Signal()
     copy_requested = Signal(str)
     open_url_requested = Signal(str)
+    open_on_start_toggled = Signal(bool)
 
     def __init__(self, messages: Messages) -> None:
         """Build the empty view."""
@@ -64,6 +66,7 @@ class NetworkView(QFrame):
         self._state = NetworkState()
         self._lan_address: str | None = None
         self._public_address: str | None = None
+        self._ipv6_address: str | None = None
         text = messages.text
 
         # On this network.
@@ -104,6 +107,9 @@ class NetworkView(QFrame):
         for widget in (self.open_button, self.close_button, self.check_button):
             actions.addWidget(widget)
         actions.addStretch(1)
+        self.open_on_start_check = QCheckBox(text("network.open_on_start"))
+        self.open_on_start_check.clicked.connect(self.open_on_start_toggled)
+        self.open_on_start_hint = _hint(text("network.open_on_start.hint"))
         self.working_label = _hint()
         self.working_bar = QProgressBar()
         self.working_bar.setTextVisible(False)
@@ -112,6 +118,28 @@ class NetworkView(QFrame):
         self.check_hint = _hint()
         self.security_hint = _hint(text("network.security"))
         self.firewall_hint = _hint(text("network.firewall"))
+
+        # IPv6: no port forwarding needed when both sides have it.
+        self.ipv6_caption = caption(text("network.ipv6.caption"))
+        self.ipv6_value = QLabel()
+        self.ipv6_value.setObjectName("addressValue")
+        self.ipv6_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.copy_ipv6_button = icon_button("copy", text("network.copy"))
+        self.copy_ipv6_button.clicked.connect(lambda: self._copy(self._ipv6_address))
+        ipv6_row = QHBoxLayout()
+        ipv6_row.setSpacing(6)
+        ipv6_row.addWidget(self.ipv6_value)
+        ipv6_row.addWidget(self.copy_ipv6_button)
+        ipv6_row.addStretch(1)
+        self.ipv6_label = _body(text("network.ipv6.text"))
+        self.ipv6_hint = _hint(text("network.ipv6.hint"))
+        self.ipv6_widgets: tuple[QWidget, ...] = (
+            self.ipv6_caption,
+            self.ipv6_value,
+            self.copy_ipv6_button,
+            self.ipv6_label,
+            self.ipv6_hint,
+        )
 
         # A tunnel when ports stay closed.
         self.tunnel_caption = caption(text("network.tunnel.caption"))
@@ -133,11 +161,20 @@ class NetworkView(QFrame):
         layout.addWidget(self.status_banner)
         layout.addWidget(self.public_row)
         layout.addLayout(actions)
+        layout.addWidget(self.open_on_start_check)
+        layout.addWidget(self.open_on_start_hint)
         layout.addWidget(self.working_label)
         layout.addWidget(self.working_bar)
         layout.addWidget(self.check_hint)
         layout.addWidget(self.firewall_hint)
         layout.addWidget(self.security_hint)
+        self.ipv6_spacer = QWidget()
+        self.ipv6_spacer.setFixedHeight(10)
+        layout.addWidget(self.ipv6_spacer)
+        layout.addWidget(self.ipv6_caption)
+        layout.addWidget(self.ipv6_label)
+        layout.addLayout(ipv6_row)
+        layout.addWidget(self.ipv6_hint)
         layout.addSpacing(10)
         layout.addWidget(self.tunnel_caption)
         layout.addWidget(self.tunnel_label)
@@ -185,6 +222,14 @@ class NetworkView(QFrame):
         self.check_button.setEnabled(state.can_check)
         self.check_hint.setVisible(state.can_check_from_internet)
         self.check_hint.setText(text("network.check.note" if state.server_active else "network.check.start_first"))
+        self.open_on_start_check.setVisible(state.can_open_on_start)
+        self.open_on_start_hint.setVisible(state.can_open_on_start)
+        self.open_on_start_check.setChecked(state.open_on_start)
+        self.open_on_start_check.setEnabled(state.server_id is not None and state.lan_host is not None)
+        self._ipv6_address = str(state.ipv6) if state.ipv6 is not None else None
+        self.ipv6_value.setText(self._ipv6_address or "")
+        for widget in (*self.ipv6_widgets, self.ipv6_spacer):
+            widget.setVisible(self._ipv6_address is not None)
         self.working_label.setVisible(state.busy)
         self.working_bar.setVisible(state.busy)
         if state.working is not None:

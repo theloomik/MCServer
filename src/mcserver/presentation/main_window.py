@@ -506,6 +506,7 @@ class MainWindow(QMainWindow):
             self.network_view.open_requested.connect(network.open_port)
             self.network_view.close_requested.connect(network.close_port)
             self.network_view.check_requested.connect(network.check_from_internet)
+            self.network_view.open_on_start_toggled.connect(network.set_open_on_start)
             self.network_view.copy_requested.connect(self._copy_address)
             self.network_view.open_url_requested.connect(self._open_web_page)
             # The port lives in server.properties: read it again when the properties change.
@@ -1137,7 +1138,9 @@ class MainWindow(QMainWindow):
                 events.publish(event)
 
     def _on_server_event(self, event: object) -> None:
-        """Show a Windows notification for ``event`` while MCServer is in the background (if wanted)."""
+        """Open the port of a server that just started (if set) and show a Windows notification (if wanted)."""
+        if isinstance(event, ServerEvent) and event.kind is EventKind.STARTED:
+            self.network_controller.server_started(event.server_id)
         settings = self._services.settings
         if not isinstance(event, ServerEvent) or self.tray is None or settings is None:
             return

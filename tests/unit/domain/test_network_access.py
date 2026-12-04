@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from mcserver.domain.network_access import WanAddressKind, classify_wan_address, is_lan_address
+from mcserver.domain.network_access import WanAddressKind, classify_wan_address, is_global_ipv6, is_lan_address
 
 
 @pytest.mark.parametrize(
@@ -45,3 +45,23 @@ def test_router_addresses_are_classified(address: str | None, kind: WanAddressKi
 )
 def test_only_private_ipv4_addresses_can_be_forwarded_to(address: str | None, expected: bool) -> None:
     assert is_lan_address(address) is expected
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("2a02:2378:1000::5", True),
+        ("2a02:2378:1000::5%12", True),
+        ("fd00::5", False),  # unique local
+        ("fe80::1", False),  # link-local
+        ("2001:db8::1", False),  # documentation
+        ("2001:0:4136::1", False),  # Teredo
+        ("2002:c000:204::1", False),  # 6to4
+        ("::1", False),
+        ("93.184.216.34", False),
+        ("nonsense", False),
+        (None, False),
+    ],
+)
+def test_global_ipv6(address: str | None, expected: bool) -> None:
+    assert is_global_ipv6(address) is expected

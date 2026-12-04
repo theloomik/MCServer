@@ -22,8 +22,12 @@ class ServerAddress:
     port: int
 
     def __str__(self) -> str:
-        """Return ``host`` or ``host:port`` (the port is left out when it is the default)."""
-        return self.host if self.port == DEFAULT_PORT else f"{self.host}:{self.port}"
+        """Return ``host`` or ``host:port`` (the port is left out when it is the default).
+
+        An IPv6 host is put in brackets (``[2001:db8::5]:25599``), as Minecraft expects.
+        """
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return host if self.port == DEFAULT_PORT else f"{host}:{self.port}"
 
 
 class ServerAddressLookup:
