@@ -490,6 +490,7 @@ QLabel#monoValue {{ color: {TEXT_SECONDARY}; font-family: {MONO_FAMILY}; font-si
 /* Memory slider (UX overhaul) */
 QLabel#memoryValue {{ color: {TEXT}; font-size: 18px; font-weight: 600; min-width: 64px; }}
 QLabel#memoryValue[warning="true"] {{ color: {WARNING_TEXT}; }}
+QSlider#memorySliderBar {{ min-height: 24px; }}
 QSlider#memorySliderBar::groove:horizontal {{ height: 4px; background: {BORDER_STRONG}; border-radius: 2px; }}
 QSlider#memorySliderBar::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
 QSlider#memorySliderBar::handle:horizontal {{
