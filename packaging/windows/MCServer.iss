@@ -1,4 +1,4 @@
-; Inno Setup 6 script for MCServer 2.0 (M5). Build with tools\build_windows.py, which passes every
+﻿; Inno Setup 6 script for MCServer 2.0 (M5). Build with tools\build_windows.py, which passes every
 ; value below (version, paths, images) with /D, read from src\mcserver\__init__.py.
 ;
 ; Installs for the current user by default (no administrator rights needed) into
@@ -58,6 +58,12 @@ CloseApplications=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+
+[Messages]
+; Shown while MCServer still runs. MCServer 2.1.0 and 2.1.1 could keep running with no window after
+; being closed, so the text says where to end it (2.1.3).
+english.SetupAppRunningError=%1 is still running, maybe in the background with no window (look for its icon next to the clock).%n%nClose %1 there, or end MCServer in Task Manager (Ctrl+Shift+Esc), then click OK to continue, or Cancel to exit.
+ukrainian.SetupAppRunningError=%1 ще працює, можливо у фоні без вікна (шукайте його значок біля годинника).%n%nЗакрийте %1 там або завершіть «MCServer» у Диспетчері завдань (Ctrl+Shift+Esc), потім натисніть OK, щоб продовжити, або «Скасувати», щоб вийти.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

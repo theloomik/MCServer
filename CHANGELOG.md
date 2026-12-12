@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.1.3 — 2026-12-13
+
+### Fixed
+
+- MCServer could run twice, and both copies could start servers and write the same files. Starting
+  MCServer again now brings up the window that is already open (or in the tray).
+- When the installer finds MCServer still running, it now says where to end it: the tray icon, or
+  Task Manager. MCServer 2.1.0 and 2.1.1 could keep running with no window.
+- Downloaded updates (about 20 MB each) were kept for good; they are removed when MCServer starts.
+- In Edit server, "Optimized Java settings" sat under the collapsed Advanced heading; it is now
+  next to the memory.
+
+### Removed
+
+- The MCServer 0.9.1 code, its build script and installer (the tag `legacy-0.9.1-audit` keeps
+  them). Servers made with 0.9.1 can still be imported.
+
 ## 2.1.2 — 2026-12-12
 
 ### Fixed

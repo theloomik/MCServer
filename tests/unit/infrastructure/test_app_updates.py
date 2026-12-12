@@ -198,3 +198,23 @@ def test_a_copy_run_from_source_cannot_start_with_windows(monkeypatch: pytest.Mo
     assert not entry.available and not entry.enabled()
     with pytest.raises(OSError):
         entry.set_enabled(True)
+
+
+def test_old_installers_are_removed_but_nothing_else(tmp_path: Path) -> None:
+    folder = tmp_path / "updates"
+    folder.mkdir()
+    for name in ("MCServer-2.1.1-setup.exe", "MCServer-2.1.2-setup.exe", "MCServer-2.1.3-setup.exe.partial"):
+        (folder / name).write_bytes(b"x")
+    keep = [folder / "notes.txt", folder / "other-setup.exe", folder / "MCServer-2.1.0-setup.exe.bak"]
+    for path in keep:
+        path.write_bytes(b"x")
+    (folder / "MCServer-9-setup.exe").mkdir()  # a folder with that name is not ours to delete
+
+    assert GitHubReleases(folder).remove_old_installers() == 3
+    assert sorted(path.name for path in folder.iterdir()) == sorted(
+        [*(path.name for path in keep), "MCServer-9-setup.exe"]
+    )
+
+
+def test_no_updates_folder_yet_is_fine(tmp_path: Path) -> None:
+    assert GitHubReleases(tmp_path / "missing").remove_old_installers() == 0

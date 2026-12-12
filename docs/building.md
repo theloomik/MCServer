@@ -125,9 +125,9 @@ deletes it.
 
 ### MCServer 0.9.1
 
-The old `MCServer.spec`, `build.ps1` and `installer/setup.iss` in the repository root build
-MCServer 0.9.1 and are left as they were. The 2.0 installer has its own AppId, so it installs next
-to 0.9.1 rather than replacing it; both use the same servers folder.
+The 0.9.1 code and its build files were removed in 2.1.3; the tag `legacy-0.9.1-audit` keeps
+them. The 2.0 installer has its own AppId, so it installs next to an old 0.9.1 rather than
+replacing it; both use the same servers folder.
 
 ### Checking a build
 

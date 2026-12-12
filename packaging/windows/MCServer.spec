@@ -24,7 +24,7 @@ a = Analysis(
         (str(ROOT / "LICENSE"), "."),
     ],
     # Not used by MCServer; kept out to save space.
-    excludes=["tkinter", "unittest", "pydoc", "doctest", "lib2to3", "pytest", "PySide6.QtNetwork", "PySide6.QtQml",
+    excludes=["tkinter", "unittest", "pydoc", "doctest", "lib2to3", "pytest", "PySide6.QtQml",
               "PySide6.QtQuick", "PySide6.QtOpenGL", "PySide6.QtPdf", "PySide6.QtWebEngineCore"],
     noarchive=False,
 )
@@ -33,7 +33,8 @@ a = Analysis(
 # Qt PDF through the PDF image plugin, software OpenGL). MCServer draws with QtWidgets and QtSvg, shows
 # PNG/SVG/ICO images and has its own translations, so these are left out (about 50 MB).
 UNUSED = (
-    "opengl32sw.dll", "Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6OpenGL", "Qt6VirtualKeyboard", "Qt6Network",
+    "opengl32sw.dll", "Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6OpenGL", "Qt6VirtualKeyboard",
+    "tls/",  # QtNetwork stays for the local socket of one-copy-only (2.1.3); it needs no TLS
     "platforminputcontexts/", "platforms/qdirect2d", "platforms/qminimal", "platforms/qoffscreen",
     "imageformats/qtiff", "imageformats/qwebp", "imageformats/qjpeg", "imageformats/qpdf",
     "imageformats/qicns", "imageformats/qtga", "imageformats/qwbmp", "PySide6/translations/",
