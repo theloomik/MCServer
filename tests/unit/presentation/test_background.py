@@ -5,11 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from PySide6.QtCore import QObject, Signal
 from pytestqt.qtbot import QtBot
 from test_m2_gui import SURVIVAL, Setup
 
 from mcserver.application.app_updates import AppRelease
+from mcserver.presentation import main_window
+from mcserver.presentation.app import WindowHost, start_installer
 from mcserver.presentation.controllers.app_updates import AppUpdatesController, AppUpdateState
 from mcserver.presentation.i18n import messages_for
 from mcserver.presentation.i18n.catalog import load_catalog
@@ -165,3 +168,59 @@ def test_texts_exist_in_both_languages() -> None:
     english, ukrainian = load_catalog("en"), load_catalog("uk")
     keys = [key for key in english if key.startswith(("tray.", "settings.updates", "updates.app", "settings.login"))]
     assert len(keys) > 20 and [key for key in keys if key not in ukrainian] == []
+
+
+# --- 2.1.2: closing really exits, and the update installer starts after that ------------------------
+
+
+def test_closing_for_good_announces_the_exit_but_hiding_to_the_tray_does_not(qtbot: QtBot, tmp_path: Path) -> None:
+    setup, _tray = tray_setup(qtbot, tmp_path)
+    exits: list[bool] = []
+    setup.window.exited.connect(lambda: exits.append(True))
+    setup.select()
+    setup.coordinator.start_server("survival")
+    qtbot.waitUntil(lambda: setup.window.dashboard_controller.active_server_id == "survival")
+    setup.window.close()
+    assert exits == []  # hidden to the tray: the server keeps running
+
+    setup.window.request_exit()  # Exit from the tray (the test answers yes to stopping)
+    qtbot.waitUntil(lambda: exits == [True])
+
+
+def test_the_window_host_ends_mcserver_on_exit_but_not_on_a_language_change(qtbot: QtBot, tmp_path: Path) -> None:
+    setup = Setup(qtbot, tmp_path)
+    exits: list[bool] = []
+    host = WindowHost(setup.window._services, MESSAGES, on_exit=lambda: exits.append(True))
+    qtbot.addWidget(host.window)
+    host.window.show()
+    new = host.switch_language("uk")
+    qtbot.addWidget(new)
+    assert exits == []
+    new.close()
+    assert exits == [True]
+
+
+def test_the_update_installer_waits_until_mcserver_has_exited(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main_window, "ask", lambda *_args, **_kwargs: "install")
+    setup, _tray = tray_setup(qtbot, tmp_path)
+    setup.window.show()
+    setup.window._on_app_update_downloaded("C:/updates/MCServer-9.9.9-setup.exe")
+    assert setup.window.installer_after_exit == "C:/updates/MCServer-9.9.9-setup.exe"
+    assert not setup.window.isVisible()  # closed for good; run() starts the installer after the exit
+
+
+def test_keeping_mcserver_open_forgets_the_update_installer(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main_window, "ask", lambda *_args, **_kwargs: "install")
+    setup, _tray = tray_setup(qtbot, tmp_path)
+    setup.window.show()
+    setup.window.page_host.dismiss_all = lambda: False  # type: ignore[method-assign]  # something must finish first
+    setup.window._on_app_update_downloaded("C:/updates/MCServer-9.9.9-setup.exe")
+    assert setup.window.isVisible() and setup.window.installer_after_exit is None
+
+
+def test_a_missing_installer_is_reported_not_raised() -> None:
+    assert start_installer("C:/no/such/MCServer-setup.exe") is False

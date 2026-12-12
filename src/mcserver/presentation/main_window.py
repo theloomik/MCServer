@@ -9,7 +9,7 @@ from enum import Enum
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QObject, QProcess, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QLocale, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -142,6 +142,8 @@ class MainWindow(QMainWindow):
     """
 
     language_change_requested = Signal(str)
+    exited = Signal()
+    """The window was closed for good (not hidden to the tray, not replaced by a language change)."""
     """Language or theme changed; ``app.py`` replaces this window with one built in ``language`` and the current theme."""
 
     def __init__(
@@ -208,6 +210,8 @@ class MainWindow(QMainWindow):
         self.adopt_dialog: AdoptServerDialog | None = None
         self.settings_dialog: SettingsDialog | None = None
         self._exit_after_stop = False
+        self.installer_after_exit: str | None = None
+        """A downloaded MCServer installer that ``run`` starts once MCServer has exited."""
         self._torn_down = False
         self.setWindowTitle(messages.text("app.title"))
         # Fits a 1366 x 768 screen at 100 % and a 1920 x 1080 screen at 150 % with room to spare.
@@ -1232,10 +1236,11 @@ class MainWindow(QMainWindow):
         )
         if answer != "install":
             return
-        if QProcess.startDetached(installer, []):
-            self.request_exit()
-        else:
-            self.notify(UserMessage("updates.app.install.failed", {"path": installer}), "error")
+        # The installer refuses to run while MCServer does, so it starts once MCServer has exited (2.1.2).
+        self.installer_after_exit = installer
+        self.request_exit()
+        if self.isVisible() and not self._exit_after_stop:
+            self.installer_after_exit = None  # the user kept MCServer open
 
     # --- first-run guide (M4-GUI-08) ---------------------------------------------------------
 
@@ -1303,6 +1308,7 @@ class MainWindow(QMainWindow):
             self.dashboard_controller.kill()
         else:
             self._exit_after_stop = False
+            self.installer_after_exit = None
 
     # --- default dialogs --------------------------------------------------------------------
 
@@ -1487,6 +1493,7 @@ class MainWindow(QMainWindow):
             return
         self._tear_down()
         super().closeEvent(event)
+        self.exited.emit()
 
     def _tear_down(self) -> None:
         if self._torn_down:
