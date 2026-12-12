@@ -47,6 +47,8 @@ def build_services(root: Path, java_resolver: JavaRuntimeProvider | None = None)
     GUI can detect Java again later without a restart.
     """
     runtime = build_server_runtime(root, java_resolver)
+    releases = GitHubReleases(root.parent / "updates")
+    releases.remove_old_installers()  # the update they brought is installed (or was not wanted) by now
 
     def close() -> object:
         # After an unhandled exception the graceful stop was already attempted (30 s).
@@ -81,7 +83,7 @@ def build_services(root: Path, java_resolver: JavaRuntimeProvider | None = None)
         tasks=runtime.tasks,
         text_files=runtime.text_files,
         jar_updates=runtime.jar_updates,
-        app_updates=AppUpdates(GitHubReleases(root.parent / "updates"), __version__, runtime.settings),
+        app_updates=AppUpdates(releases, __version__, runtime.settings),
         launch_at_login=WindowsLaunchAtLogin(),
         server_events=runtime.server_events,
     )
