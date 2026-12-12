@@ -8,6 +8,8 @@
   bottom.
 - In Settings, a long choice in a drop-down list (for example the Ukrainian "Automatic" theme) was
   cut off; the list now grows to fit it.
+- The Network tab could show a 6to4 or Teredo tunnel address as the PC's public IPv6 address,
+  although friends cannot connect to it.
 
 ## 2.1.0 — 2026-12-04
 
