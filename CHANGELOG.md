@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.1 — 2026-12-12
+
+### Fixed
+
+- The round handle of the memory slider (Create and Edit server) was cut off at the top and
+  bottom.
+- In Settings, a long choice in a drop-down list (for example the Ukrainian "Automatic" theme) was
+  cut off; the list now grows to fit it.
+
 ## 2.1.0 — 2026-12-04
 
 MCServer 2.1 adds players, a scheduler, logs and configs, more server types, play over the internet,

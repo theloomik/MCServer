@@ -17,6 +17,7 @@ from test_m3_gui import Setup as M3Setup
 
 from mcserver.application.server_metrics import ServerMetricsSnapshot
 from mcserver.domain.lifecycle import ServerState
+from mcserver.presentation import theme
 from mcserver.presentation.i18n import messages_for
 from mcserver.presentation.views.memory_slider import MemorySlider, format_gb, memory_limits
 from mcserver.presentation.wheel_guard import install_wheel_guard
@@ -116,6 +117,28 @@ def test_the_slider_moves_in_whole_gigabytes_with_a_mark_for_each(qtbot: QtBot) 
     assert bar.value() == 7 and slider.value_mb() == 7 * 1024
     qtbot.keyClick(bar, Qt.Key.Key_Right)
     assert slider.value_mb() == 8 * 1024  # the arrow keys move one gigabyte
+
+
+@pytest.mark.parametrize("theme_name", ["dark", "light"])
+def test_the_round_handle_fits_inside_the_slider(qtbot: QtBot, theme_name: str) -> None:
+    """2.1.1: the 18 px handle was drawn in a 16 px tall bar, so its top and bottom were cut off."""
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    previous, previous_theme = app.styleSheet(), theme.current
+    theme.apply(theme_name)
+    app.setStyleSheet(theme.STYLESHEET)
+    try:
+        slider = MemorySlider(MESSAGES, 16384)
+        qtbot.addWidget(slider)
+        slider.resize(520, slider.sizeHint().height())
+        slider.show()
+        bar = slider.slider
+        for value in (bar.minimum(), bar.maximum()):
+            bar.setValue(value)
+            assert bar.rect().contains(bar.handle_rect())
+    finally:
+        theme.apply(previous_theme)
+        app.setStyleSheet(previous)
 
 
 def test_crowded_marks_number_only_every_few_steps(qtbot: QtBot) -> None:
@@ -377,3 +400,18 @@ def test_a_long_servers_folder_path_wraps_and_no_hint_is_cut_off(qtbot: QtBot, t
     for label in page.findChildren(QLabel):
         if label.wordWrap() and label.isVisible() and label.text():
             assert label.height() + 1 >= label.heightForWidth(label.width()), label.text()
+
+
+def test_settings_drop_downs_are_wide_enough_for_their_longest_choice(qtbot: QtBot, tmp_path: Path) -> None:
+    """2.1.1: the Ukrainian "Automatic (Windows app mode)" theme was cut off in a fixed 240 px list."""
+    setup = M2Setup(qtbot, tmp_path)
+    setup.window.open_settings_dialog()
+    dialog = setup.window.settings_dialog
+    assert dialog is not None
+    dialog.show()
+    for combo in dialog.findChildren(QComboBox):
+        longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+        assert combo.width() >= max(240, longest)
+        combo.addItem("A much longer choice than any of the real ones, in some translation")
+        combo.adjustSize()
+        assert combo.sizeHint().width() > 240

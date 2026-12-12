@@ -61,7 +61,11 @@ def is_global_ipv6(address: str | None) -> bool:
         parsed = ipaddress.ip_address(address.strip().split("%", 1)[0])
     except ValueError:
         return False
-    return parsed.version == 6 and parsed.is_global and parsed.ipv4_mapped is None
+    if not isinstance(parsed, ipaddress.IPv6Address):
+        return False
+    # Checked by hand: Python's own list of special addresses differs between patch releases.
+    tunnelled = parsed.sixtofour is not None or parsed.teredo is not None or parsed.ipv4_mapped is not None
+    return parsed.is_global and not tunnelled
 
 
 __all__ = ["WanAddressKind", "classify_wan_address", "is_global_ipv6", "is_lan_address"]
