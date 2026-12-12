@@ -280,7 +280,11 @@ class SettingsDialog(FormDialog):
             control.setAccessibleDescription(hint.text())
         control.setAccessibleName(title.text())
         layout.addLayout(texts, 1)
-        if isinstance(control, (QComboBox, QSpinBox)):
+        if isinstance(control, QComboBox):
+            # As wide as the longest choice, so a translated item is not cut off (2.1.1).
+            control.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            control.setMinimumWidth(CONTROL_WIDTH)
+        elif isinstance(control, QSpinBox):
             control.setFixedWidth(CONTROL_WIDTH)
         layout.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
         rows.addWidget(row)
