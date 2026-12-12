@@ -83,6 +83,28 @@ class GitHubReleases:
         self._timeout = timeout
         self._opener = urllib.request.build_opener(_CheckedRedirects())
 
+    def remove_old_installers(self) -> int:
+        """Delete installers downloaded earlier (about 20 MB each); return how many went (2.1.3).
+
+        Only MCServer's own ``MCServer-<version>-setup.exe`` files and unfinished downloads in its
+        updates folder are touched. One still in use (an update that is installing) stays.
+        """
+        removed = 0
+        try:
+            entries = list(self._folder.iterdir())
+        except OSError:
+            return 0
+        for entry in entries:
+            name = entry.name.removesuffix(".partial")
+            if not entry.is_file() or not _INSTALLER.match(name):
+                continue
+            try:
+                entry.unlink()
+            except OSError:
+                continue
+            removed += 1
+        return removed
+
     def latest(self) -> AppRelease:
         """Return the latest published release."""
         request = urllib.request.Request(

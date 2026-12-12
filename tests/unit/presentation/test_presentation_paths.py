@@ -23,14 +23,11 @@ def test_development_run_uses_minecraft_servers_in_working_directory(tmp_path: P
     assert servers_root(frozen=False, cwd=tmp_path) == (tmp_path / "minecraft_servers").resolve()
 
 
-def test_matches_legacy_server_manager_in_development(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Guards against drift: the legacy manager is the source of truth for the folder."""
+def test_a_development_run_defaults_to_the_working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The folder MCServer 0.9.1 used too, so servers made with it are found (its code is gone since 2.1.3)."""
     monkeypatch.chdir(tmp_path)
-    import core
 
-    legacy_root = core.ServerManager().servers_dir
-
-    assert servers_root(frozen=False) == legacy_root
+    assert servers_root(frozen=False) == (tmp_path / "minecraft_servers").resolve()
 
 
 def test_does_not_create_the_folder(tmp_path: Path) -> None:
