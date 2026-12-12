@@ -9,12 +9,13 @@ Everything else in ``presentation`` receives already-built Application services.
 
 from __future__ import annotations
 
+import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import TracebackType
 
-from PySide6.QtCore import QLocale, QThreadPool
+from PySide6.QtCore import QLocale, QProcess, QThreadPool
 from PySide6.QtWidgets import QApplication
 
 from mcserver import APP_NAME, __version__
@@ -96,14 +97,21 @@ class WindowHost:
     selection come back; the old window only releases its timers and subscriptions.
     """
 
-    def __init__(self, services: PresentationServices, messages: Messages) -> None:
-        """Create the first window."""
+    _on_exit: Callable[[], None] | None = None
+
+    def __init__(
+        self, services: PresentationServices, messages: Messages, on_exit: Callable[[], None] | None = None
+    ) -> None:
+        """Create the first window; ``on_exit`` runs when the user closes MCServer for good."""
         self._services = services
+        self._on_exit = on_exit
         self.window = self._create(messages, startup_tasks=True)
 
     def _create(self, messages: Messages, startup_tasks: bool = False) -> MainWindow:
         window = MainWindow(self._services, messages, first_run_guide=True, startup_tasks=startup_tasks)
         window.language_change_requested.connect(self.switch_language)
+        if self._on_exit is not None:
+            window.exited.connect(self._on_exit)
         return window
 
     def switch_language(self, language: str) -> MainWindow:
@@ -136,10 +144,14 @@ def run(app: QApplication, services: PresentationServices, messages: Messages, m
         crash_handler(exc_type, exc, traceback)
 
     sys.excepthook = on_unhandled
+    installer: str | None = None
     try:
         # The first window is built in the chosen theme (dark, light, or the Windows app mode).
         apply_appearance(services.settings.current.theme if services.settings is not None else None)
-        host = WindowHost(services, messages)
+        # With a tray icon, closing the last window does not end Qt's loop, so an exit ends it here.
+        # (2.1.0 waited for the window to be destroyed, which a close never did: MCServer kept running
+        # hidden, and the update installer found it still running.)
+        host = WindowHost(services, messages, on_exit=app.quit)
         if services.coordinator is not None:
             session_end = SessionEndHandler(
                 services.coordinator, messages.text("session.block_reason"), lambda: int(host.window.winId())
@@ -151,13 +163,16 @@ def run(app: QApplication, services: PresentationServices, messages: Messages, m
             host.window.show()
         if host.window.tray is not None:
             app.setQuitOnLastWindowClosed(False)
-            host.window.destroyed.connect(app.quit)
-        return app.exec()
+        code = app.exec()
+        installer = host.window.installer_after_exit
+        return code
     finally:
         sys.excepthook = previous_hook
         # Background tasks may still use services; let them finish before closing.
         QThreadPool.globalInstance().waitForDone()
         services.close()
+        if installer is not None:
+            start_installer(installer)
 
 
 APP_USER_MODEL_ID = "MCServer.MCServer.2"
@@ -175,6 +190,8 @@ def _use_own_taskbar_entry() -> None:
         pass
 
 
+_logger = logging.getLogger(__name__)
+
 RUNNING_MUTEX = "MCServer.2.Running"
 """Held while MCServer runs; the installer (``AppMutex``) asks the user to close MCServer before replacing it."""
 _held_mutexes: list[int] = []
@@ -191,6 +208,24 @@ def _announce_running() -> None:
         handle = kernel32.CreateMutexW(None, False, name)
         if handle:
             _held_mutexes.append(handle)  # released by Windows when the process ends
+
+
+def _release_running_mutex() -> None:
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    while _held_mutexes:
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(_held_mutexes.pop()))
+
+
+def start_installer(installer: str) -> bool:
+    """Start a downloaded MCServer installer as MCServer's last act, so it does not find MCServer running."""
+    _release_running_mutex()
+    started, _pid = QProcess.startDetached(installer, [])
+    if not started:
+        _logger.error("Could not start the MCServer installer %s.", installer)
+    return started
 
 
 def main(argv: Sequence[str] | None = None) -> int:

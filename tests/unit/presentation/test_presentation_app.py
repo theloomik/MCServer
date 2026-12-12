@@ -149,6 +149,9 @@ class EventLoopStub:
     def exit(self, code: int) -> None:
         self.exit_codes.append(code)
 
+    def quit(self) -> None:
+        self.exit_codes.append(0)
+
     def exec(self) -> int:
         self.windows_seen = [widget.windowTitle() for widget in self.qapp.topLevelWidgets() if widget.isVisible()]
         for widget in self.qapp.topLevelWidgets():

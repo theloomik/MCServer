@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.2 — 2026-12-12
+
+### Fixed
+
+- Updating from inside MCServer stopped at "MCServer is already running": closing MCServer (or Exit
+  in the tray) only hid the window while the program kept running unseen. MCServer now really exits,
+  and starts the downloaded installer only after it has. If you update from 2.1.0 or 2.1.1 and see
+  that message, end MCServer in Task Manager and press OK.
+
 ## 2.1.1 — 2026-12-12
 
 ### Fixed
@@ -8,6 +17,8 @@
   bottom.
 - In Settings, a long choice in a drop-down list (for example the Ukrainian "Automatic" theme) was
   cut off; the list now grows to fit it.
+- The Network tab could show a 6to4 or Teredo tunnel address as the PC's public IPv6 address,
+  although friends cannot connect to it.
 
 ## 2.1.0 — 2026-12-04
 
