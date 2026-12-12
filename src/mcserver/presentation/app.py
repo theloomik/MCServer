@@ -28,6 +28,7 @@ from mcserver.infrastructure.psutil_metrics import total_memory_mb
 from mcserver.infrastructure.windows_startup import WindowsLaunchAtLogin
 from mcserver.presentation import icons
 from mcserver.presentation.adapters.session_end import CRASH_STOP_TIMEOUT_SECONDS, CrashHandler, SessionEndHandler
+from mcserver.presentation.adapters.single_instance import SingleInstance, hand_over, instance_name
 from mcserver.presentation.appearance import apply_appearance
 from mcserver.presentation.i18n import Messages, messages_for, resolve_language
 from mcserver.presentation.log_file import logs_folder, start_log_file
@@ -134,7 +135,13 @@ class WindowHost:
         return new
 
 
-def run(app: QApplication, services: PresentationServices, messages: Messages, minimized: bool = False) -> int:
+def run(
+    app: QApplication,
+    services: PresentationServices,
+    messages: Messages,
+    minimized: bool = False,
+    instance: SingleInstance | None = None,
+) -> int:
     """Show the main window, run the event loop, then release backend resources once."""
     crash_handler = CrashHandler(services.coordinator, app.exit, CRASH_STOP_TIMEOUT_SECONDS)
     previous_hook = sys.excepthook
@@ -163,6 +170,8 @@ def run(app: QApplication, services: PresentationServices, messages: Messages, m
             host.window.show()
         if host.window.tray is not None:
             app.setQuitOnLastWindowClosed(False)
+        if instance is not None:  # a second start of MCServer shows this window instead
+            instance.show_requested.connect(lambda: host.window.show_from_tray())
         code = app.exec()
         installer = host.window.installer_after_exit
         return code
@@ -171,6 +180,8 @@ def run(app: QApplication, services: PresentationServices, messages: Messages, m
         # Background tasks may still use services; let them finish before closing.
         QThreadPool.globalInstance().waitForDone()
         services.close()
+        if instance is not None:
+            instance.close()
         if installer is not None:
             start_installer(installer)
 
@@ -236,11 +247,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     app.setWindowIcon(icons.app_icon())  # every window, including one rebuilt after a language change
     _use_own_taskbar_entry()
+    arguments = list(sys.argv if argv is None else argv)
+    minimized = MINIMIZED_ARGUMENT in arguments
+    name = instance_name()
+    if hand_over(name, show=not minimized):
+        return 0  # MCServer already runs for this user and now shows its window
+    instance = SingleInstance(name)
+    instance.listen()
     _announce_running()
     root = servers_root()
     start_log_file(logs_folder(root), __version__)
     services = build_services(root)
     setting = services.settings.current.language if services.settings is not None else None
-    arguments = list(sys.argv if argv is None else argv)
-    minimized = MINIMIZED_ARGUMENT in arguments
-    return run(app, services, messages_for(resolve_language(setting, QLocale.system().name())), minimized)
+    language = messages_for(resolve_language(setting, QLocale.system().name()))
+    return run(app, services, language, minimized, instance)
